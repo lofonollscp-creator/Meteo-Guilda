@@ -28,7 +28,9 @@ from . import push, reglas, memoria, configuracion, uso_ia, estado as estado_mod
 from . import alertas, aprs_vivo, descargas, rutas_guardadas, qsl_servicios, salidas
 from . import mar as mar_mod
 from . import comparar as comparar_mod
+from . import cuota as cuota_mod
 from .cuota import cuota as cuota_om, hook_antes as _cuota_antes, hook_despues as _cuota_despues
+from . import seguridad
 from . import assistant_tools, account, activities, airq, auth, oauth, sources, ai, astro, db, geocode, logbook, openmeteo, portable, qc, radio, repeater_sources, routing, satellites, store
 from .places import BY_SLUG, PLACES, Place
 
@@ -220,6 +222,13 @@ def fuentes_alertas(http: httpx.AsyncClient) -> alertas.Fuentes:
                            avisos=lambda: avisos_mod.todos(http))
 
 
+async def cuota_loop(cada: float = 120):
+    """Guarda el contador de Open-Meteo en kv_cache cada 2 min (sobrevive a reinicios y despliegues)."""
+    while True:
+        await asyncio.sleep(cada)
+        await asyncio.to_thread(cuota_mod.guardar)
+
+
 async def esquema_loop(espera: float = 2, max_espera: float = 60):
     """Reintenta crear el esquema mientras la base no esté (arranque antes que PostgreSQL o corte), sin llenar el registro."""
     n = 0
@@ -228,6 +237,7 @@ async def esquema_loop(espera: float = 2, max_espera: float = 60):
         try:
             await asyncio.to_thread(db.init_schema)
             log.info("PostGIS disponible: esquema listo")
+            await asyncio.to_thread(cuota_mod.cargar)
             return
         except Exception as e:  # noqa: BLE001
             n += 1
@@ -246,6 +256,9 @@ async def lifespan(app: FastAPI):
     except Exception as e:  # noqa: BLE001  (la API arranca igual; el esquema se reintenta en segundo plano con espera creciente)
         log.warning("PostGIS no disponible (%s); se reintenta en segundo plano", type(e).__name__)
         tasks.append(asyncio.create_task(esquema_loop()))
+    if not tasks:                    # con base: recupera lo gastado de Open-Meteo antes del reinicio
+        await asyncio.to_thread(cuota_mod.cargar)
+    tasks.append(asyncio.create_task(cuota_loop()))
     app.state.fuentes_alertas = fuentes_alertas(app.state.http)
     for problema in configuracion.avisos():
         log.warning("configuración sospechosa: %s", problema)
@@ -259,6 +272,7 @@ async def lifespan(app: FastAPI):
     yield
     for t in tasks:
         t.cancel()
+    await asyncio.to_thread(cuota_mod.guardar)
     await app.state.http.aclose()
     db.close()
 
@@ -266,6 +280,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Meteo Guilda · Radio Guilda", version="0.3", lifespan=lifespan, docs_url=None, redoc_url=None,
               openapi_url="/api/openapi.json")
 H = lambda r: r.app.state.http  # noqa: E731
+app.middleware("http")(seguridad.puerta)         # sesión obligatoria tras el proxy y CSRF (ver seguridad.py)
 app.include_router(oauth.router)
 app.include_router(auth.router)
 app.include_router(account.router)

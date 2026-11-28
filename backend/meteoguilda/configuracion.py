@@ -41,4 +41,6 @@ def avisos(env: dict | None = None) -> list[str]:
         v = (env.get(k) or "").split("#", 1)[0].strip()
         if v and not v.isdigit():
             out.append(f"{k}: debe ser un número entero")
+    if env.get("MG_QA") and env.get("MG_OIDC_ISSUER"):
+        out.append("MG_QA: está activo con el login configurado; se ignora (el usuario ficticio de pruebas nunca vale en producción). Quítalo del .env")
     return out

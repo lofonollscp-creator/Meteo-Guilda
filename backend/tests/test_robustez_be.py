@@ -244,3 +244,34 @@ def test_admin_estado_sin_base_responde_rapido_y_avisa(cli, monkeypatch):  # noq
     d = cli.get("/api/admin/estado", headers={"x-admin-token": "t0k"}).json()
     assert time.time() - t < 3 and d["base_datos"]["responde"] is False
     assert d["semaforo"] == "rojo" and any(a["id"] == "base" for a in d["alertas"])
+
+
+# ---------- contador de Open-Meteo persistente ----------
+def test_contador_de_open_meteo_sobrevive_a_un_reinicio(pg, monkeypatch):
+    from meteoguilda import cuota as cm
+    u = _url(_params(42.7, 0.85, 5))
+    viejo = Cuota()
+    now = time.time()
+    for i in range(10):
+        viejo.antes(u, now - 600 + i)
+    viejo.antes(u, now - 90000)                         # de hace más de 24 h: no se guarda
+    viejo.limite_alcanzado("Hourly API request limit exceeded", now - 10)
+    monkeypatch.setattr(cm, "cuota", viejo)
+    assert cm.guardar()
+    nuevo = Cuota()                                    # «reinicio»
+    nuevo.antes(u, now)
+    monkeypatch.setattr(cm, "cuota", nuevo)
+    assert cm.cargar()
+    e = nuevo.estado(now + 1)
+    assert e["peticiones"]["dia"] == 11 and e["consultas_estimadas"]["dia"] == pytest.approx(11 * peso(u), abs=0.1)
+    assert e["frenado"] and e["motivo"] == "por hora" and e["rechazadas_429"] == 1
+    with db.pool().connection() as con:
+        assert len(con.execute("SELECT v FROM kv_cache WHERE k=%s", [cm.CLAVE_KV]).fetchone()["v"]) < 2000      # agrupado por minuto
+
+
+def test_cargar_sin_base_ni_datos_no_rompe(monkeypatch):
+    from meteoguilda import cuota as cm
+    c = Cuota()
+    c.importar({"v": 99, "eventos": [[1, "x", 1, 1]]})
+    c.importar("basura")
+    assert not c.eventos

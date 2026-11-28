@@ -47,7 +47,7 @@ class CuotaAgotada(httpx.TransportError):
 
 class Cuota:
     def __init__(self) -> None:
-        self.eventos: deque[tuple[float, str, float]] = deque()   # (instante, endpoint, peso) de las últimas 24 h
+        self.eventos: deque[tuple[float, str, float, int]] = deque()   # (instante, endpoint, peso, peticiones) de las últimas 24 h
         self.hasta = 0.0                                      # epoch hasta el que se frena
         self.motivo = ""
         self.rechazadas = 0                                   # 429 recibidos desde el arranque
@@ -82,12 +82,12 @@ class Cuota:
                 self.frenadas += 1
                 self.autofrenadas += 1
                 raise CuotaAgotada(f"Open-Meteo: uso estimado por {k} cerca del límite ({round(uso[k])}/{lim}); se usan datos guardados")
-        self.eventos.append((now, ep, w))
+        self.eventos.append((now, ep, w, 1))
 
     def _uso(self, now: float) -> dict[str, float]:
         """Consultas estimadas (con peso) en cada ventana."""
         out = dict.fromkeys(VENTANAS, 0.0)
-        for t, _, w in reversed(self.eventos):
+        for t, _, w, _n in reversed(self.eventos):
             edad = now - t
             for k, seg in VENTANAS.items():
                 if edad <= seg:
@@ -111,10 +111,13 @@ class Cuota:
     def estado(self, now: float | None = None) -> dict:
         now = time.time() if now is None else now
         self._purga(now)
-        n = lambda seg: sum(1 for t, *_ in self.eventos if now - t <= seg)  # noqa: E731
-        uso = {"minuto": n(60), "hora": n(3600), "dia": len(self.eventos)}
+        n = lambda seg: sum(k for t, _, _, k in self.eventos if now - t <= seg)  # noqa: E731
+        uso = {"minuto": n(60), "hora": n(3600), "dia": n(86400)}
         est = {k: round(v, 1) for k, v in self._uso(now).items()}
-        por = Counter(ep for t, ep, _ in self.eventos if now - t <= 3600)
+        por: Counter = Counter()
+        for t, ep, _, k in self.eventos:
+            if now - t <= 3600:
+                por[ep] += k
         return {"peticiones": uso, "consultas_estimadas": est, "limites": LIMITES, "margen": self.margen,
                 "porcentaje": {k: round(100 * est[k] / LIMITES[k], 1) for k in est},
                 "ultima_hora_por_servicio": dict(por.most_common()), "frenado": now < self.hasta,
@@ -122,7 +125,60 @@ class Cuota:
                 "rechazadas_429": self.rechazadas, "peticiones_evitadas": self.frenadas, "evitadas_por_margen": self.autofrenadas,
                 "nota": "«peticiones» son peticiones HTTP; «consultas_estimadas» y «porcentaje» aplican el peso con el que Open-Meteo las cuenta "
                         "(modelos × puntos × variables/10 × días/14). Por encima del margen no se consulta y se usan datos guardados. "
-                        "Se reinicia al reiniciar el servicio."}
+                        "Se guarda en la base (kv_cache) cada 2 min y al parar, así que sobrevive a los reinicios."}
+
+    # ---------- persistencia (kv_cache) ----------
+    def exportar(self, now: float | None = None) -> dict:
+        """Uso de las últimas 24 h agrupado por minuto y servicio (pequeño: como mucho 1440 × servicios) y el freno por 429."""
+        now = time.time() if now is None else now
+        self._purga(now)
+        g: dict[tuple[int, str], list] = {}
+        for t, ep, w, k in self.eventos:
+            b = g.setdefault((int(t // 60) * 60, ep), [0.0, 0])
+            b[0] += w
+            b[1] += k
+        return {"v": 1, "eventos": [[t, ep, round(w, 2), k] for (t, ep), (w, k) in sorted(g.items())],
+                "hasta": self.hasta, "motivo": self.motivo, "rechazadas": self.rechazadas}
+
+    def importar(self, d: dict, now: float | None = None) -> None:
+        """Recupera lo guardado (se suma a lo que ya haya contado este proceso)."""
+        now = time.time() if now is None else now
+        if not isinstance(d, dict) or d.get("v") != 1:
+            return
+        previos = [(float(t), str(ep), float(w), int(k)) for t, ep, w, k in d.get("eventos", []) if now - float(t) <= 86400]
+        self.eventos = deque(sorted([*previos, *self.eventos]))
+        if float(d.get("hasta") or 0) > max(now, self.hasta):
+            self.hasta, self.motivo = float(d["hasta"]), str(d.get("motivo") or "")
+        self.rechazadas += int(d.get("rechazadas") or 0)
+
+
+CLAVE_KV = "openmeteo:cuota"
+
+
+def guardar() -> bool:
+    """Guarda el contador en kv_cache (sin base, no pasa nada: se reintenta en la siguiente vuelta)."""
+    import json
+    from .db import pool
+    try:
+        with pool().connection(timeout=5) as con:
+            con.execute("INSERT INTO kv_cache (k, v) VALUES (%s, %s) ON CONFLICT (k) DO UPDATE SET v = EXCLUDED.v, updated_at = now()",
+                        [CLAVE_KV, json.dumps(cuota.exportar(), separators=(",", ":"))])
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def cargar() -> bool:
+    import json
+    from .db import pool
+    try:
+        with pool().connection(timeout=5) as con:
+            r = con.execute("SELECT v FROM kv_cache WHERE k = %s", [CLAVE_KV]).fetchone()
+        if r:
+            cuota.importar(json.loads(r["v"]))
+        return bool(r)
+    except Exception:  # noqa: BLE001
+        return False
 
 
 cuota = Cuota()

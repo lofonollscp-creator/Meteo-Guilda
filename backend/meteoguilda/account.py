@@ -14,7 +14,7 @@ import httpx
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from . import ai, auth, db
+from . import ai, auth, db, seguridad
 
 log = logging.getLogger("meteoguilda.account")
 router = APIRouter()
@@ -38,7 +38,7 @@ def current(request: Request) -> dict:
     tok, sub, exp = request.headers.get("x-admin-token"), request.headers.get("x-act-as"), os.environ.get("MG_ADMIN_TOKEN")
     if sub and tok and exp and hmac.compare_digest(tok, exp):
         return {"sub": sub[:200], "email": request.headers.get("x-act-email", "")[:200]}
-    if os.environ.get("MG_QA"):
+    if seguridad.qa_activo():
         return {"sub": "qa", "email": "qa@local"}
     raise HTTPException(401, "Inicia sesión", headers={"x-auth": "login"})
 

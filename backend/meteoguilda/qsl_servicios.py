@@ -30,7 +30,7 @@ import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from . import account, auth, db, logbook
+from . import account, auth, db, logbook, seguridad
 
 log = logging.getLogger("meteoguilda.qsl")
 router = APIRouter()
@@ -74,7 +74,7 @@ def _web(request: Request) -> dict:
     u = auth.session_user(request)
     if u:
         return u
-    if os.environ.get("MG_QA") and not request.headers.get("x-act-as"):
+    if seguridad.qa_activo() and not request.headers.get("x-act-as"):
         return {"sub": "qa", "email": "qa@local"}
     raise HTTPException(403, "Las credenciales de LoTW, eQSL y QRZ solo se guardan desde la web, con tu sesión")
 
