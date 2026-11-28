@@ -473,3 +473,11 @@ th{color:var(--ink-3);font-weight:500}
 .colb,.cola,.chat,#dlg{overflow-wrap:break-word}
 #dlg{max-width:calc(100vw - 16px)}
 #dlg .row{flex-wrap:wrap}
+/* Etiqueta de modo (FM, DMR…): el color del modo mezclado con la tinta para pasar AA en claro y en oscuro */
+.tag.mode{background:color-mix(in srgb,var(--mc) 14%,transparent);color:color-mix(in srgb,var(--mc) 62%,var(--ink))}
+/* Táctil: todos los controles de al menos 44 px en el móvil (WCAG 2.5.5) */
+@media (max-width:760px),(pointer:coarse){
+  input:not([type=checkbox]):not([type=radio]):not([type=range]),select,.chip,.mchip,.seg button,.panes button,summary,.mapbtn,.route-ai-in .go{min-height:44px}
+  .icon-btn,.mapbtn,.route-ai-in .go{min-width:44px;min-height:44px}
+  summary{display:flex;align-items:center}
+}

@@ -265,7 +265,7 @@ export const EN = {
   "Aceptable": "Fair", "Buscar: QSL, QTH, ruido…": "Search: QSL, QTH, noise…", "Navegando": "Sailing", "MET Noruega": "MET Norway",
   "Anthropic · Claude (mi clave)": "Anthropic · Claude (my key)", "Mistral · UE (mi clave)": "Mistral · EU (my key)", "OpenAI (mi clave)": "OpenAI (my key)", "OpenRouter (mi clave)": "OpenRouter (my key)",
   "°C · banda = rango entre modelos": "°C · band = range across models",
-  "Actualizar posición": "Update position", "Avisos útiles": "Useful alerts", "¿No lo entiendes? Pregúntale a Guilda…": "Not clear? Ask Guilda…",
+  "Actualizar posición": "Update position", "Toca el mapa…": "Tap the map…", "Avisos útiles": "Useful alerts", "¿No lo entiendes? Pregúntale a Guilda…": "Not clear? Ask Guilda…",
   "¿Por qué lo dice?": "Why does it say that?", "¿coinciden?": "do they match?", "«aquí» y «donde estoy» se refieren a tu ubicación": "“here” and “where I am” refer to your location",
 
   // ---- Sugerencias para el asistente (se envían tal cual: la IA responde en el idioma de la interfaz)

@@ -202,7 +202,7 @@ function paintReps() {
   if (all.length && !list.length) { box.innerHTML = `<p class="empty">Ninguno cumple ${rep.reach ? "«Llegan a mi QTH»" : ""}${rep.reach && rep.km ? " y " : ""}${rep.km ? `estar a menos de ${rep.km} km de ${esc(at.name)}` : ""}. Quita un filtro o aleja el mapa.</p>`; return; }
   if (!rep.rows.length) { box.innerHTML = '<p class="empty">No hay repetidores en esta zona con esos filtros. Prueba a alejar el mapa o a quitar filtros. Si el catálogo está vacío, el servidor aún no lo ha sincronizado.</p>'; return; }
   box.innerHTML = `<p class="empty" style="margin-bottom:4px">${nf.format(list.length)}${list.length === 60 ? "+" : ""} de ${nf.format(rep.rows.length)} en el área visible, de más cerca a más lejos de ${esc(at.name)}.</p>` + list.map((r) => `<button class="rep" data-id="${r.id}" type="button"><span class="f">${fmtF(r.freq_mhz)} MHz</span>
-    <span class="meta"><span class="tag" style="background:${MODE_COL[r.mode] || "#888"}22;color:${MODE_COL[r.mode] || "inherit"}">${esc(r.mode)}</span>${nf.format(r.d)} km ${compass(bearing(at, r))}</span>
+    <span class="meta"><span class="tag mode" style="--mc:${MODE_COL[r.mode] || "#888"}">${esc(r.mode)}</span>${nf.format(r.d)} km ${compass(bearing(at, r))}</span>
     <span class="meta"><b>${esc(r.callsign || "")}</b> ${esc(r.city || r.name)}${r.tone_hz ? ` · CTCSS ${r.tone_hz} Hz` : ""}${r.color_code != null ? ` · CC${r.color_code}` : ""}${r.shift_khz ? ` · ${r.shift_khz > 0 ? "+" : "−"}${Math.abs(r.shift_khz) >= 1000 ? Math.abs(r.shift_khz) / 1000 + " MHz" : Math.abs(r.shift_khz) + " kHz"}` : ""}</span></button>`).join("");
   box.onclick = (e) => { const b = e.target.closest("[data-id]"); if (b) location.hash = `#/radio/repetidores/${b.dataset.id}`; };
 }
