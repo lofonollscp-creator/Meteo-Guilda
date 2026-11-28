@@ -26,6 +26,7 @@ _cache: tuple[float, list[dict]] = (0, [])
 TTL = 900
 REINTENTO_S = 300        # tras un fallo (p. ej. 429 de AEMET) no se vuelve a llamar hasta pasado este tiempo: antes cada visita reintentaba y empeoraba el límite
 _hasta = 0.0             # no reintentar antes de este instante
+_fallos = 0              # fallos seguidos: la espera crece (5, 10, 20, 40, 60 min) para no insistir mientras AEMET limita
 _lock: asyncio.Lock | None = None
 
 
@@ -107,7 +108,7 @@ async def _bajar(client: httpx.AsyncClient, key: str) -> list[dict]:
 async def todos(client: httpx.AsyncClient) -> list[dict] | None:
     """Avisos vigentes de AEMET (None sin clave o si nunca se pudo descargar; caché de 15 min).
     Si la descarga falla se sigue sirviendo la última lista buena y se espera 5 min (o lo que pida `Retry-After`) antes de reintentar."""
-    global _cache, _hasta, _lock
+    global _cache, _hasta, _lock, _fallos
     key = os.environ.get("AEMET_API_KEY")
     if not key:
         return None
@@ -126,7 +127,8 @@ async def todos(client: httpx.AsyncClient) -> list[dict] | None:
         try:
             lista = await _bajar(client, key)
         except (httpx.HTTPError, ValueError, ET.ParseError) as e:
-            espera = REINTENTO_S
+            _fallos += 1
+            espera = min(3600, REINTENTO_S * 2 ** (_fallos - 1))
             r = getattr(e, "response", None)
             try:
                 espera = max(60, min(3600, int(r.headers.get("retry-after")))) if r is not None and r.headers.get("retry-after") else espera
@@ -137,7 +139,7 @@ async def todos(client: httpx.AsyncClient) -> list[dict] | None:
             return _cache[1] if _cache[0] else None
         ahora = datetime.now(timezone.utc)
         _cache = (time.time(), [a for a in lista if vigente(a, ahora)])
-        _hasta = 0.0
+        _hasta, _fallos = 0.0, 0
         return _cache[1]
 
 

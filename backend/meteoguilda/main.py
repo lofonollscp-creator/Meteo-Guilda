@@ -35,7 +35,9 @@ from .places import BY_SLUG, PLACES, Place
 log = logging.getLogger("api")
 # Open-Meteo cobra por modelo (8 modelos ≈ 8,8 de coste por consulta; límite gratuito 600/min y 10 000/día): caché de 2 h y recarga manual con enfriamiento
 SUMMARY_TTL, AI_TTL, REFRESH_COOLDOWN = 2 * 3600, 3 * 3600, 300
-LIMITS = {"reverse": (60, 3600), "assistant": (40, 3600), "ai": (60, 3600), "refresh": (20, 3600), "point": (60, 3600), "route": (30, 3600), "search": (120, 600), "ai_route": (10, 3600), "profile": (5, 3600),
+# «point» cubre una docena de llamadas por cada lugar abierto (actividades, aire, mar, avisos, precisión…), casi todas servidas de caché:
+# con 60/h una sola persona se quedaba en 429 a los 5 lugares (registros del 28-nov). Lo que protege Open-Meteo es el freno global de cuota.py.
+LIMITS = {"reverse": (60, 3600), "assistant": (40, 3600), "ai": (60, 3600), "refresh": (20, 3600), "point": (360, 3600), "route": (30, 3600), "search": (120, 600), "ai_route": (10, 3600), "profile": (5, 3600),
           "coverage": (6, 3600), "sat": (60, 3600), "portable": (60, 3600)}
 
 _summaries: dict[tuple, tuple[float, dict]] = {}
@@ -218,18 +220,35 @@ def fuentes_alertas(http: httpx.AsyncClient) -> alertas.Fuentes:
                            avisos=lambda: avisos_mod.todos(http))
 
 
+async def esquema_loop(espera: float = 2, max_espera: float = 60):
+    """Reintenta crear el esquema mientras la base no esté (arranque antes que PostgreSQL o corte), sin llenar el registro."""
+    n = 0
+    while True:
+        await asyncio.sleep(espera)
+        try:
+            await asyncio.to_thread(db.init_schema)
+            log.info("PostGIS disponible: esquema listo")
+            return
+        except Exception as e:  # noqa: BLE001
+            n += 1
+            if n % 10 == 0:
+                log.warning("PostGIS sigue sin responder (%s, %s intentos)", type(e).__name__, n)
+            espera = min(espera * 2, max_espera)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     app.state.http = httpx.AsyncClient(timeout=30, headers={"User-Agent": "MeteoGuilda/0.2"},
                                        event_hooks={"request": [_cuota_antes], "response": [_cuota_despues]})
+    tasks = []
     try:
         await asyncio.to_thread(db.init_schema)
-    except Exception as e:  # noqa: BLE001
-        log.warning("PostGIS no disponible (%s); estaciones y repetidores desactivados", e)
+    except Exception as e:  # noqa: BLE001  (la API arranca igual; el esquema se reintenta en segundo plano con espera creciente)
+        log.warning("PostGIS no disponible (%s); se reintenta en segundo plano", type(e).__name__)
+        tasks.append(asyncio.create_task(esquema_loop()))
     app.state.fuentes_alertas = fuentes_alertas(app.state.http)
     for problema in configuracion.avisos():
         log.warning("configuración sospechosa: %s", problema)
-    tasks = []
     if os.environ.get("MG_PREGEN") == "1":
         tasks.append(asyncio.create_task(pregen_loop(app.state.http)))
         tasks.append(asyncio.create_task(verif_loop(app.state.http)))
@@ -267,8 +286,12 @@ def cuota_estado():
 
 
 @app.get("/api/health")
-async def health():
-    return {"ok": True, "db": await asyncio.to_thread(db.available)}
+async def health(response: Response):
+    """Salud: la API responde y la base contesta un SELECT 1 en menos de 3 s. Sin base, 503 (el healthcheck de Docker la marca como no sana)."""
+    ok = await asyncio.to_thread(db.available)
+    if not ok:
+        response.status_code = 503
+    return {"ok": ok, "db": ok}
 
 
 # ---------- lugares, búsqueda, instantáneas ----------

@@ -26,13 +26,16 @@ def _row(r: dict) -> WeatherObs:
 
 
 def insert_many(items: Iterable[WeatherObs]) -> int:
-    rows = [(o.callsign, o.lon, o.lat, *[getattr(o, f) for f in _F]) for o in items if o.lat is not None]
+    """Inserta en una sola transacción (todo o nada: si la base cae a mitad, el lote se reintenta sin duplicados).
+    Si la observación lleva `recibido` (epoch, puesto por el ingestor), esa es su hora; si no, la de la inserción."""
+    rows = [(o.callsign, getattr(o, "recibido", None), o.lon, o.lat, *[getattr(o, f) for f in _F]) for o in items if o.lat is not None]
     if not rows:
         return 0
-    with pool().connection() as con, con.cursor() as cur:
+    with pool().connection() as con, con.transaction(), con.cursor() as cur:
         cur.executemany(
-            f"INSERT INTO obs (callsign, geom, {', '.join(_F)}) VALUES "
-            f"(%s, ST_SetSRID(ST_MakePoint(%s, %s), 4326)::geography, {', '.join(['%s'] * len(_F))})", rows)
+            f"INSERT INTO obs (callsign, ts, geom, {', '.join(_F)}) VALUES "
+            f"(%s, COALESCE(to_timestamp(%s::float8), clock_timestamp()), ST_SetSRID(ST_MakePoint(%s, %s), 4326)::geography, "
+            f"{', '.join(['%s'] * len(_F))})", rows)
     return len(rows)
 
 
@@ -77,6 +80,13 @@ def near_line(coords: list[tuple[float, float]], radius_km: float = 5, max_age_s
     return [(r["dist"], _row(r)) for r in rows]
 
 
-def purge(keep_s: int = 7 * 86400) -> None:
+def purge(keep_s: int = 7 * 86400, lote: int = 20000) -> int:
+    """Borra observaciones de más de `keep_s` (7 días) por lotes, para no bloquear la tabla ni rozar el statement_timeout."""
+    total = 0
     with pool().connection() as con:
-        con.execute("DELETE FROM obs WHERE ts < now() - make_interval(secs => %s)", [keep_s])
+        while True:
+            n = con.execute("DELETE FROM obs WHERE id IN (SELECT id FROM obs WHERE ts < now() - make_interval(secs => %s) LIMIT %s)",
+                            [keep_s, lote]).rowcount
+            total += n
+            if n < lote:
+                return total

@@ -65,6 +65,13 @@ Con poco tráfico basta con los servicios gratuitos, pero conviene saber de qué
 - *`429` en rutas o cobertura*: límite por IP o cuota diaria de Open-Meteo; se recupera solo.
 - *Sin repetidores*: mira `docker compose logs api | grep repetidores`; fuerza la sincronización con el comando de arriba.
 - *Satélites sin datos*: CelesTrak puede rechazar temporalmente la conexión; se usa la última copia guardada.
+- *Corte de PostgreSQL*: la API y el ingestor siguen en marcha. El pool descarta las conexiones rotas y reconecta con espera creciente; `/api/health` da 503 mientras la base no conteste; el ingestor APRS guarda hasta 5 000 paquetes en memoria y los escribe (con su hora real) al volver la base. En `pg_stat_activity` cada proceso sale como `meteoguilda-api`, `meteoguilda-aprs`…
+
+### Robustez y cuotas (28-nov-2026)
+- **Open-Meteo**: `cuota.py` estima el peso con el que Open-Meteo cuenta cada petición (puntos × modelos × variables/10 × días/14; una previsión de 13 modelos ≈ 14 consultas) y **no consulta** si eso haría pasar el 80 % de 600/min, 5 000/h o 10 000/día (`MG_OM_MARGEN`, por defecto `0.8`): se sirven los datos guardados. Uso estimado del día en `/api/admin/estado` → `open_meteo` y en `/api/cuota`.
+- **Base de datos**: `MG_DB_STATEMENT_TIMEOUT_MS` (15000), `MG_DB_POOL_MAX` (8), `MG_DB_APP` (nombre en `pg_stat_activity`; si falta, se deduce del proceso). El esquema se crea sin tope de tiempo.
+- **Panel** `/api/admin/estado`: `base_datos` (responde y estado del pool), `aprs` (último paquete meteo, última posición, paquetes en 24 h, antigüedad de la observación más vieja) y `open_meteo`.
+- **APRS**: retención de 7 días (`obs`, purga por lotes cada hora) y 24 h (`aprs_estaciones`); reconexión a APRS-IS con espera creciente (5 s → 5 min, ±10 %), también cuando el servidor cierra sin error.
 
 ## 9. `desplegar_produccion.sh`
 Un solo comando para actualizar el servidor (lo lanza `guilda`; si lo lanzas como root se reejecuta como `guilda`):

@@ -115,14 +115,26 @@ def parse_posicion(line: str) -> dict | None:
             c = _comprimida(s)
             if c:
                 out = {"lat": c[0], "lon": c[1], "simbolo": c[2] + c[3], "comentario": c[4]}
-    if not out:
+    if not out or not (-90 <= out["lat"] <= 90 and -180 <= out["lon"] <= 180):
         return None
+    if out.get("rumbo") is not None and not 0 < out["rumbo"] <= 360:
+        out["rumbo"] = None
+    if out.get("velocidad_kmh") is not None and not 0 <= out["velocidad_kmh"] <= 1500:      # ni los aviones van más rápido
+        out["velocidad_kmh"] = None
     alt = _ALT.search(out.get("comentario") or "")
     com = _ALT.sub("", out.get("comentario") or "")
     com = "".join(ch for ch in com if ch.isprintable()).strip()[:60] or None
     return {"callsign": call, "lat": round(out["lat"], 5), "lon": round(out["lon"], 5), "simbolo": out["simbolo"][:2],
-            "velocidad_kmh": out.get("velocidad_kmh"), "rumbo": out.get("rumbo"), "altitud_m": round(int(alt.group(1)) * 0.3048) if alt else None,
+            "velocidad_kmh": out.get("velocidad_kmh"), "rumbo": out.get("rumbo"), "altitud_m": _altitud(alt),
             "comentario": com}
+
+
+def _altitud(m) -> int | None:
+    """Altitud APRS (/A=pies) en metros; None si es imposible (por debajo del mar Muerto o por encima de un globo sonda)."""
+    if not m:
+        return None
+    a = round(int(m.group(1)) * 0.3048)
+    return a if -500 <= a <= 50000 else None
 
 
 def guardar(items: list[dict]) -> int:

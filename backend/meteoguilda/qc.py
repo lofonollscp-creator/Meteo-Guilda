@@ -13,6 +13,9 @@ LIMITS = {
     "gust_ms": (0, 100),
     "humidity": (1, 100),
     "pressure_hpa": (850, 1090),
+    "wind_dir": (0, 360),
+    "rain_1h_mm": (0, 300),        # récord mundial en 1 h ≈ 305 mm
+    "rain_24h_mm": (0, 1900),      # récord mundial en 24 h ≈ 1825 mm
 }
 
 
@@ -24,7 +27,9 @@ def haversine_km(lat1, lon1, lat2, lon2) -> float:
 
 
 def range_ok(o: WeatherObs) -> bool:
-    """False si algún valor está fuera de rango físico."""
+    """False si algún valor está fuera de rango físico o la posición es imposible."""
+    if o.lat is not None and not (-90 <= o.lat <= 90 and -180 <= (o.lon if o.lon is not None else 999) <= 180):
+        return False
     for k, (lo, hi) in LIMITS.items():
         v = getattr(o, k)
         if v is not None and not lo <= v <= hi:

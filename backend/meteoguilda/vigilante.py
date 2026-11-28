@@ -20,12 +20,18 @@ def alertas(est: dict, config: list[str] | None = None) -> list[dict]:
         out.append({"id": "aprs", "nivel": "alto", "texto": "APRS: nunca ha entrado ningún paquete de estaciones."})
     elif edad > SILENCIO_APRS_H * 3600:
         out.append({"id": "aprs", "nivel": "alto", "texto": f"APRS: ningún paquete de estaciones desde hace {int(edad // 3600)} h."})
+    if (est.get("base_datos") or {}).get("responde") is False:
+        out.append({"id": "base", "nivel": "alto", "texto": "Base de datos: PostgreSQL no responde (la API sigue con lo que tiene en memoria)."})
+    om = est.get("open_meteo") or {}
+    if om.get("frenado") or (om.get("porcentaje") or {}).get("dia", 0) >= 70:
+        out.append({"id": "open_meteo", "nivel": "medio", "texto": f"Open-Meteo: cuota del día al {(om.get('porcentaje') or {}).get('dia', 0)} % "
+                    f"{'(frenado por un 429)' if om.get('frenado') else ''}; se sirven datos guardados cuando no se puede consultar.".replace("  ", " ")})
     if (est.get("claves") or {}).get("aemet"):
         av = est.get("avisos_aemet") or {}
         if av.get("espera_reintento_s") and (av.get("edad_cache_s") is None or av["edad_cache_s"] > 6 * 3600):
             out.append({"id": "aemet", "nivel": "medio", "texto": "AEMET: los avisos oficiales llevan más de 6 h sin actualizarse (la fuente está dando error o limitando)."})
     mc = est.get("meteocat") or {}
-    if mc.get("tope_mes") and mc.get("consultas_mes", 0) >= 0.8 * mc["tope_mes"]:
+    if mc.get("tope_mes") and (mc.get("consultas_mes") or 0) >= 0.8 * mc["tope_mes"]:
         out.append({"id": "meteocat", "nivel": "medio", "texto": f"Meteocat: {mc['consultas_mes']} de {mc['tope_mes']} consultas del mes gastadas; al llegar al tope se sirve lo último guardado."})
     ia = est.get("asistente") or {}
     if ia.get("tope_por_persona") and (ia.get("maximo_por_persona") or 0) >= ia["tope_por_persona"]:
