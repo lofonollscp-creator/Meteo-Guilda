@@ -1,4 +1,4 @@
-import { LOC } from "./i18n.js";
+import { LOC, lang } from "./i18n.js";
 export { LOC, lang, t } from "./i18n.js";
 export const $ = (s, r = document) => r.querySelector(s);
 export const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -17,9 +17,15 @@ export const httpMsg = (st) => st === 429 ? "Demasiadas consultas seguidas: espe
   : st === 404 ? "No se ha encontrado lo que buscabas."
   : st >= 500 ? "El servidor no responde ahora mismo. Inténtalo de nuevo en unos minutos."
   : `Error ${st}`;
+/** Añade Accept-Language con el idioma de la interfaz (no el del navegador): el backend redacta en inglés los textos de reglas si es «en». */
+export const withLang = (opts = {}) => {
+  const h = new Headers(opts.headers || {});
+  if (!h.has("accept-language")) h.set("accept-language", lang === "en" ? "en" : "es");
+  return { ...opts, headers: h };
+};
 export const api = async (url, opts) => {
   let r;
-  try { r = await fetch(url, opts); }
+  try { r = await fetch(url, withLang(opts)); }
   catch { throw new Error(navigator.onLine === false ? "Sin conexión. Cuando vuelva la red, inténtalo de nuevo." : "No se ha podido contactar con el servidor. Comprueba tu conexión."); }
   const off = document.getElementById("offline");
   if (off) off.hidden = !r.headers.get("x-from-cache");

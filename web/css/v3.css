@@ -488,3 +488,36 @@ th{color:var(--ink-3);font-weight:500}
   .panes button{min-width:44px}
   .nav .icon-btn{min-width:0;min-height:0}   /* la barra de iconos superior mantiene su tamaño propio (sin solapes a 320 px) */
 }
+
+/* Acierto de la previsión (diálogo «Quién acierta más», verificacion.js) */
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+.vm{margin:0 0 16px;padding:0 0 12px;border-bottom:1px solid var(--line)}
+.vm-tit{margin:0 0 2px;font-size:16px}
+.vm-ctl{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:flex-end;margin:8px 0 10px}
+.vm-ctl .field{margin:0;flex:1 1 180px;min-width:0}
+.vm-ctl select{width:100%;max-width:100%}
+.vm-ctl .seg{display:flex;flex:0 1 auto;max-width:100%}
+.vm-ctl .seg button{flex:1 1 0;white-space:nowrap;padding:7px 10px}
+.vm-res{list-style:none;display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px;padding:0}
+.vm-res li{background:var(--ok-soft);color:var(--ok-ink);border-radius:999px;padding:4px 10px;font-size:12.5px;max-width:100%;overflow-wrap:anywhere}
+.vm-var{margin:12px 0 0}
+.vm-h{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:baseline;margin:0 0 6px;font-size:14px}
+.vm-best{font-weight:400;font-size:12.5px;color:var(--ink-3)}
+.vm-best b{color:var(--ok-ink)}
+.vm-t{table-layout:fixed;width:100%}
+.vm-t th,.vm-t td{vertical-align:top;padding:6px 4px;text-align:left;overflow-wrap:anywhere}
+.vm-t thead th{font-size:12px;font-weight:600;color:var(--ink-3)}
+.vm-t th[scope=row]{font-weight:500;font-size:13px;width:34%}
+.vm-win th[scope=row]{font-weight:700}
+.vm-win{background:var(--ok-soft)}
+.vm-tag{display:inline-block;font-size:11px;font-weight:600;color:var(--ok-ink);border:1px solid currentColor;border-radius:999px;padding:0 6px;margin-top:2px}
+.vm-v{display:block;font-variant-numeric:tabular-nums;font-weight:600}
+.vm-v small,.vm-s{font-weight:400;color:var(--ink-3)}
+.vm-s{display:block;font-size:11.5px;font-variant-numeric:tabular-nums}
+.vm-s abbr{text-decoration:none}
+.vm-bar{display:block;height:4px;border-radius:2px;background:var(--line-2);margin:3px 0;overflow:hidden}
+.vm-bar i{display:block;height:100%;background:var(--ink-3);border-radius:2px}
+.vm-win .vm-bar i{background:var(--ok)}
+.vm-nd{color:var(--ink-4)}
+.vm-empty{margin:4px 0 0}
+.vm-met p{margin:6px 0}

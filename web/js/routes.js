@@ -1,4 +1,4 @@
-import { $, $$, api, esc, nf, nf1, t0, LS, debounce, fmtMin, fmtDT, distKm, compass, LOC } from "./util.js";
+import { $, $$, api, esc, nf, nf1, t0, LS, debounce, fmtMin, fmtDT, distKm, compass, LOC, t } from "./util.js";
 import { renderCharts, renderProfile } from "./charts.js";
 import { icon } from "./icons.js";
 import { seal } from "./hoy.js";
@@ -99,7 +99,7 @@ async function paintSaved() {
   if (!$("#saved")) return;
   box.innerHTML = saved.length ? `<div class="group-label">Mis rutas guardadas</div><div class="recent">${saved.map((r, i) => `<span class="row" style="gap:4px;flex-wrap:nowrap"><button type="button" data-sv="${i}">${esc(r.nombre)} <small>· ${r.modo === "foot" ? "a pie" : r.modo === "car" ? "coche" : "mar"}</small></button><button class="icon-btn" type="button" data-svx="${r.id}" aria-label="Borrar la ruta ${esc(r.nombre)}" style="width:26px;height:26px">${icon("x", 14)}</button></span>`).join("")}</div>` : "";
   $$("[data-sv]", box).forEach((b) => b.addEventListener("click", () => { const r = saved[+b.dataset.sv]; mode = r.modo; wps = r.waypoints.map((w) => ({ label: w.nombre || `${w.lat.toFixed(4)}, ${w.lon.toFixed(4)}`, lat: w.lat, lon: w.lon })); gpx = null; paintForm(); drawWps(); ctx.fit(wps.map((w) => [w.lon, w.lat])); calc(); }));
-  $$("[data-svx]", box).forEach((b) => b.addEventListener("click", async () => { if (!confirm("¿Borrar esta ruta guardada? También se borran sus alertas.")) return; try { await api(`/api/rutas/${b.dataset.svx}`, { method: "DELETE" }); paintSaved(); } catch (e) { ctx.toast(e.message); } }));
+  $$("[data-svx]", box).forEach((b) => b.addEventListener("click", async () => { if (!confirm(t("¿Borrar esta ruta guardada? También se borran sus alertas."))) return; try { await api(`/api/rutas/${b.dataset.svx}`, { method: "DELETE" }); paintSaved(); } catch (e) { ctx.toast(e.message); } }));
 }
 async function saveRoute() {
   const pts = wps.filter((w) => w.lat != null);

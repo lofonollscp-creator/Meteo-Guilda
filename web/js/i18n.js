@@ -73,6 +73,8 @@ export function startI18n() {
   if (lang === "es") return;
   translateTree(document.body);
   document.title = t(document.title);
+  const meta = document.querySelector('meta[name="description"]');
+  if (meta) meta.content = t(meta.content);
   new MutationObserver((list) => {
     for (const m of list) {
       if (m.type === "childList") m.addedNodes.forEach(translateTree);

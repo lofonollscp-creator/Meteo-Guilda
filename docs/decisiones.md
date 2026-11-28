@@ -48,3 +48,9 @@ diccionario (o en una expresión de `EN_PAT` para los textos con cifras). No se 
 los mensajes de la persona y el cuerpo de las guías de Aprende (que van con `lang="es"`). Fechas y números usan `Intl` con `en-GB`. El
 asistente recibe `idioma: "en"` y el backend le añade una línea al prompt para que responda en inglés. Un texto nuevo sin entrada en el
 diccionario se ve en español: basta con añadirlo.
+
+Los textos que el backend redacta con reglas (motivos y niveles de riesgo de rutas y salidas, equipo sugerido, notas del contraste con
+estaciones, métodos de la verificación) se traducen en el servidor con `backend/meteoguilda/textos_en.py`: la lógica sigue en español y
+calcula igual, y al final, si la petición llega con `Accept-Language: en` (el front la envía siempre con el idioma de la interfaz, no el del
+navegador) o `?idioma=en`, se devuelve una copia con esos textos en inglés. Los niveles y colores no dependen del idioma. Sin cabecera
+(MCP, curl) sale en español. Un motivo nuevo sin entrada se queda en español; `tests/test_textos_en.py` lo detecta.

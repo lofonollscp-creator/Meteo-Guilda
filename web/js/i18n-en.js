@@ -268,6 +268,56 @@ export const EN = {
   "Actualizar posición": "Update position", "Asistente": "Assistant", "Toca el mapa…": "Tap the map…", "Avisos útiles": "Useful alerts", "¿No lo entiendes? Pregúntale a Guilda…": "Not clear? Ask Guilda…",
   "¿Por qué lo dice?": "Why does it say that?", "¿coinciden?": "do they match?", "«aquí» y «donde estoy» se refieren a tu ubicación": "“here” and “where I am” refer to your location",
 
+  "Meteo Guilda: previsión con datos abiertos y rutas con el tiempo a la hora de paso. Radio Guilda: repetidores, propagación, satélites y cuaderno QSL para radioaficionados.":
+    "Meteo Guilda: open-data weather forecasts and routes with the weather when you pass by. Radio Guilda: repeaters, propagation, satellites and a QSL logbook for radio amateurs.",
+  // ---- Quién acierta más / Acierto de la previsión (verificacion.js)
+  "Quién acierta más": "Who's most accurate", "Los modelos frente a estaciones oficiales y balizas APRS": "The models against official stations and APRS weather beacons",
+  "Acierto de la previsión": "Forecast accuracy", "Error medio de cada modelo a 24 h vista frente a lo medido. Cuanto más bajo, mejor.": "Mean error of each model 24 h ahead against what was measured. Lower is better.",
+  "Lugar": "Place", "Todos los lugares principales": "All main places", "24 h": "24 h", "7 días": "7 days", "30 días": "30 days",
+  "Mejor modelo por variable": "Best model per variable", "Mejor": "Best", "Estaciones oficiales": "Official stations", "Balizas APRS": "APRS beacons",
+  "sesgo": "bias", "acierta": "rain hit", "comparaciones": "comparisons",
+  "Aún no hay comparaciones suficientes en este periodo.": "Not enough comparisons yet for this period.",
+  "Se empezó a registrar hace poco: aún no hay comparaciones suficientes.": "Recording started recently: not enough comparisons yet.",
+  "Balizas APRS: aún sin comparaciones suficientes.": "APRS beacons: not enough comparisons yet.", "Cómo se mide": "How it's measured",
+  "Cada 6 h se guarda la previsión de cada modelo y, cuando llega la hora prevista, se compara con la mediana de lo medido a 25 km o menos: estaciones oficiales (XEMA del Meteocat y METAR; la lluvia, solo XEMA) y balizas meteorológicas APRS de radioaficionados, con control de calidad.":
+    "Every 6 h each model's forecast is stored and, when the forecast time arrives, compared with the median of what was measured within 25 km: official stations (Meteocat's XEMA and METAR; rain, XEMA only) and radio amateurs' APRS weather beacons, quality-checked.",
+  "Error medio: diferencia media sin signo entre lo previsto y lo medido. Sesgo: previsto menos medido; positivo = el modelo prevé de más.":
+    "Mean error: average unsigned difference between forecast and measurement. Bias: forecast minus measured; positive = the model forecasts too high.",
+  "Viento medio a 10 m en m/s. Lluvia en mm en la hora; «acierta» = acierta si llueve o no (umbral 0,2 mm). Hacen falta al menos 3 comparaciones por modelo y periodo.":
+    "Mean wind at 10 m in m/s. Rain in mm per hour; “rain hit” = gets right whether it rains or not (0.2 mm threshold). At least 3 comparisons per model and period are needed.",
+  "El viento, la lluvia y las balizas APRS se acaban de empezar a registrar: sus cifras irán apareciendo y ganando peso con los días. Las balizas APRS suelen estar más bajas o resguardadas, así que su sesgo de viento es esperable.":
+    "Wind, rain and APRS beacons have only just started being recorded: their figures will appear and gain weight over the coming days. APRS beacons are usually lower or more sheltered, so their wind bias is expected.",
+  "Mes": "Month", "Error a 24 h": "Error at 24 h", "Sesgo": "Bias", "±2 °C": "±2 °C", "Mes anterior": "Previous month", "Cómo se calcula": "How it's calculated",
+  "Este mes acierta más, en conjunto:": "This month the most accurate overall is:", "Aún no hay datos suficientes este mes.": "Not enough data yet this month.",
+  "Sin datos este mes.": "No data this month.", "(tuyo)": "(yours)", "Ninguno: solo se verifican los lugares principales.": "None: only the main places are verified.",
+  "Este lugar": "This place", 
+
+  // ---- Avisos breves (toasts) y confirmaciones
+  "Enlace copiado": "Link copied", "Datos actualizados": "Data updated", "QTH actualizado": "QTH updated", "Ajustes copiados": "Settings copied",
+  "Aviso cancelado": "Reminder cancelled", "Ruta actualizada": "Route updated", "Ruta guardada: puedes crearle alertas en Ajustes → Avisos": "Route saved: you can create alerts for it in Settings → Alerts",
+  "Máximo 4 lugares a la vez": "Up to 4 places at a time", "Los datos ya están al día (se vuelven a consultar como mucho cada 5 min)": "The data is already up to date (it's refreshed at most every 5 min)",
+  "ADIF no válido": "Invalid ADIF", "No hay contactos": "No contacts", "Indica primero tu locator (QTH)": "Enter your locator (QTH) first",
+  "Ese paso ya ha empezado o está a punto": "That pass has already started or is about to", "No hay repetidores FM en el área visible": "No FM repeaters in the visible area",
+  "Todos los puntos están fijados; pulsa «Mapa» en el que quieras mover": "All points are set; press “Map” on the one you want to move",
+  "GPX demasiado grande (máx. 2,5 MB)": "GPX too large (max. 2.5 MB)", "Fija al menos origen y destino (busca un lugar o usa «Mapa»)": "Set at least a start and an end (search for a place or use “Map”)",
+  "No se pudo obtener la ubicación": "Couldn't get your location",
+  "Te aviso 5 min antes · deja esta pestaña abierta": "I'll remind you 5 min before · keep this tab open",
+  "Te aviso 5 min antes · deja esta pestaña abierta (sin permiso de notificaciones: aviso en pantalla)": "I'll remind you 5 min before · keep this tab open (no notification permission: on-screen reminder)",
+  "¿Borrar esta ruta guardada? También se borran sus alertas.": "Delete this saved route? Its alerts will be deleted too.",
+  "¿Quitar las credenciales de este servicio? Lo ya subido y confirmado se queda en tu cuaderno.": "Remove this service's credentials? Whatever was already uploaded and confirmed stays in your logbook.",
+
+  // ---- Cuaderno: servicios LoTW, eQSL y QRZ y datos de la QSL
+  "Usuario": "Username", "Usuario de la web de LoTW": "LoTW website username", "Contraseña": "Password", "Clave del logbook de QRZ": "QRZ logbook key",
+  "QTH Nickname (opcional)": "QTH Nickname (optional)", "Para subir: certificado de la ARRL (.p12) y estación, como en TQSL": "To upload: ARRL certificate (.p12) and station, as in TQSL",
+  "Certificado .p12": ".p12 certificate", "Contraseña del certificado": "Certificate password", "Zona CQ": "CQ zone", "Zona ITU": "ITU zone",
+  "España peninsular y Baleares: DXCC 281, CQ 14, ITU 37. La firma de LoTW es experimental: si la rechaza, exporta el ADIF y fírmalo con TQSL.":
+    "Mainland Spain and Balearic Islands: DXCC 281, CQ 14, ITU 37. LoTW signing is experimental: if it's rejected, export the ADIF and sign it with TQSL.",
+  "Subir pendientes": "Upload pending", "Bajar confirmaciones": "Download confirmations", "Guardar cifrado": "Save encrypted", "Guardado cifrado.": "Saved encrypted.",
+  "Falta el certificado .p12": "The .p12 certificate is missing", "Subiendo…": "Uploading…", "Bajando confirmaciones…": "Downloading confirmations…", "Conectado": "Connected",
+  "Este servidor no puede guardar credenciales todavía (falta MG_SECRET_KEY).": "This server can't store credentials yet (MG_SECRET_KEY is missing).",
+  "Frecuencia MHz": "Frequency MHz", "Recibida": "Received", "Preguntar a Guilda por mi cuaderno": "Ask Guilda about my logbook", "Tarjeta QSL": "QSL card",
+  "Imagen de 1200 × 760 px, lista para enviar o imprimir.": "1200 × 760 px image, ready to send or print.",
+
   // ---- Sugerencias para el asistente (se envían tal cual: la IA responde en el idioma de la interfaz)
   "«Espot al refugi, mañana a las 8»": "“Espot to the hut, tomorrow at 8”", "¿Cuál es el mejor paso de la semana?": "What's the best pass this week?",
   "¿Cuál me llega mejor en DMR?": "Which one reaches me best on DMR?", "¿Cuándo activo una cima?": "When should I activate a summit?", "¿Cuándo pasa la ISS?": "When does the ISS pass?",
@@ -317,4 +367,11 @@ export const EN_PAT = [
   [/^: (Kp .+?)\. Con luz suben las bandas altas, de noche las bajas, y la línea gris \(±1 h del orto\/ocaso\) es la mejor hora para DX\.$/, ": $1. In daylight the high bands improve, at night the low ones, and the grey line (±1 h around sunrise/sunset) is the best time for DX."],
   [/^ICA (\d+) · UV máx\. (.+)$/, "AQI $1 · max UV $2"], [/^racha (\d+) · lluvia (.+)$/, "gust $1 · rain $2"], [/^¿Cómo se pone la tarde en (.+)\?$/, "How's the afternoon looking in $1?"],
   [/^Tramos a vigilar: (.+)$/, "Stretches to watch: $1"], [/^Ahora (\d+)\/100$/, "Now $1/100"], [/^(\d+)% del recorrido$/, "$1% of the route"],
+  [/^· gana (.+)$/, "· $1 wins"], [/^· sin datos suficientes$/, "· not enough data"], [/^· (\d+) días$/, "· $1 days"], [/^· (\d+) comparaciones$/, "· $1 comparisons"],
+  [/^Mis lugares verificados \((\d+)\/(\d+)\)$/, "My verified places ($1/$2)"],
+  [/^Temperatura: (.+?)° medidos · (.+?)° previstos$/, "Temperature: $1° measured · $2° forecast"], [/^viento: (.+) · (.+) km\/h$/, "wind: $1 · $2 km/h"], [/^(\d+) (estación|estaciones) a ≤ 30 km\.$/, (_, n) => `${n} station${n === "1" ? "" : "s"} within 30 km.`],
+  [/^Conectado · (.+)$/, "Connected · $1"], [/^Última subida: (.+) · última descarga: (.+)$/, "Last upload: $1 · last download: $2"],
+  [/^(\d+) contactos importados$/, "$1 contacts imported"], [/^(\d+) repetidores FM exportados$/, "$1 FM repeaters exported"],
+  [/^(\d+) subidos(?:, (\d+) con error \((.*)\))?; quedan (\d+)\.$/, (_, a, e, x, q) => `${a} uploaded${e ? `, ${e} with errors (${x})` : ""}; ${q} left.`],
+  [/^(\d+) descargadas, (\d+) confirmaciones nuevas(?: \((\d+) sin contacto en tu cuaderno\))?\.$/, (_, a, b, c) => `${a} downloaded, ${b} new confirmations${c ? ` (${c} without a contact in your logbook)` : ""}.`],
 ];

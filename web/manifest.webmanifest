@@ -1,7 +1,7 @@
 {
   "name": "Radio Guilda · Meteo Guilda",
   "short_name": "Guilda",
-  "description": "Previsión meteorológica con datos abiertos, planificador de rutas y espacio para radioaficionados.",
+  "description": "Previsión meteorológica con datos abiertos, rutas y radioafición · Open-data weather forecasts, route planning and amateur radio.",
   "id": "/",
   "start_url": "/?source=pwa",
   "scope": "/",
@@ -18,9 +18,9 @@
     { "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml" }
   ],
   "shortcuts": [
-    { "name": "Previsión", "short_name": "Previsión", "url": "/#/forecast", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] },
-    { "name": "Planificar ruta", "short_name": "Rutas", "url": "/#/routes", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Previsión · Forecast", "short_name": "Previsión", "url": "/#/forecast", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Planificar ruta · Plan a route", "short_name": "Rutas", "url": "/#/routes", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] },
     { "name": "Radio Guilda", "short_name": "Radio", "url": "/#/radio", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] },
-    { "name": "Cuaderno QSL", "short_name": "QSL", "url": "/#/radio/qsl", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] }
+    { "name": "Cuaderno QSL · QSL logbook", "short_name": "QSL", "url": "/#/radio/qsl", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] }
   ]
 }

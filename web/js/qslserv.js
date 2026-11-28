@@ -1,6 +1,6 @@
 // Cuaderno conectado con LoTW, eQSL y QRZ (Radio → Cuaderno → Servicios). Las credenciales se escriben SOLO aquí: viajan una vez al servidor,
 // que las guarda cifradas y nunca las devuelve. Subir y bajar confirmaciones trabajan sobre el cuaderno sincronizado (clave). Ver backend/meteoguilda/qsl_servicios.py.
-import { $, $$, api, esc, LOC } from "./util.js";
+import { $, $$, api, esc, LOC, t } from "./util.js";
 import { syncing, call } from "./sync.js";
 
 const json = { "content-type": "application/json" };
@@ -56,7 +56,7 @@ export async function view(box, recargar) {
   $$("[data-save]", box).forEach((b) => b.addEventListener("click", async () => {
     try { await api(`/api/qsl/servicios/${b.dataset.save}`, { method: "PUT", headers: json, body: JSON.stringify(await cuerpo(b.dataset.save)) }); box.dataset.abierto = ""; await again(); msg("Guardado cifrado."); } catch (e) { msg(e.message); }
   }));
-  $$("[data-x]", box).forEach((b) => b.addEventListener("click", async () => { if (!confirm("¿Quitar las credenciales de este servicio? Lo ya subido y confirmado se queda en tu cuaderno.")) return; try { await api(`/api/qsl/servicios/${b.dataset.x}`, { method: "DELETE" }); again(); } catch (e) { msg(e.message); } }));
+  $$("[data-x]", box).forEach((b) => b.addEventListener("click", async () => { if (!confirm(t("¿Quitar las credenciales de este servicio? Lo ya subido y confirmado se queda en tu cuaderno."))) return; try { await api(`/api/qsl/servicios/${b.dataset.x}`, { method: "DELETE" }); again(); } catch (e) { msg(e.message); } }));
   $$("[data-up]", box).forEach((b) => b.addEventListener("click", async () => {
     msg("Subiendo…");
     try { const r = await call(`/api/qsl/${b.dataset.up}/subir`, { method: "POST" }); msg(r.mensaje || `${r.enviados} subidos${r.con_error ? `, ${r.con_error} con error (${r.errores[0] || ""})` : ""}; quedan ${r.pendientes}.`); again(); } catch (e) { msg(e.message); }

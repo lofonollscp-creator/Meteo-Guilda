@@ -31,6 +31,7 @@ from . import comparar as comparar_mod
 from . import cuota as cuota_mod
 from .cuota import cuota as cuota_om, hook_antes as _cuota_antes, hook_despues as _cuota_despues
 from . import seguridad
+from . import textos_en
 from . import assistant_tools, account, activities, airq, auth, oauth, sources, ai, astro, db, geocode, logbook, openmeteo, portable, qc, radio, repeater_sources, routing, satellites, store
 from .places import BY_SLUG, PLACES, Place
 
@@ -365,6 +366,16 @@ def _point(place: str | None, lat: float | None, lon: float | None) -> tuple[flo
     return lat, lon, None
 
 
+
+def _idioma(request: Request) -> str:
+    """Idioma de la interfaz para los textos de reglas: `?idioma=en|es` o la cabecera Accept-Language que envía el front (si no, español)."""
+    return textos_en.idioma(request.headers.get("accept-language"), request.query_params.get("idioma"))
+
+
+def _en(request: Request, data):
+    """Devuelve `data` con los textos de reglas en inglés si la interfaz está en inglés (copia; no toca cachés). Ver textos_en.py."""
+    return textos_en.traducir(data, _idioma(request))
+
 @app.get("/api/forecast")
 async def forecast(request: Request, place: str | None = None, lat: float | None = Query(None, ge=-90, le=90),
                    lon: float | None = Query(None, ge=-180, le=180), name: str | None = Query(None, max_length=80),
@@ -384,7 +395,7 @@ async def forecast(request: Request, place: str | None = None, lat: float | None
     except httpx.HTTPError as e:
         raise HTTPException(502, f"Fuente de modelos no disponible: {e}") from e
     lugar = asdict(p) if p else {"name": name or "Punto del mapa", "lat": la, "lon": lo, "kind": "libre"}
-    return {**out, "lugar": lugar}
+    return _en(request, {**out, "lugar": lugar})
 
 
 @app.get("/api/avisos")
@@ -404,12 +415,12 @@ async def precision(request: Request, lat: float = Query(ge=-90, le=90), lon: fl
     if ext and ext[0][0] <= 5:
         modelos = await asyncio.to_thread(verif.precision, ext[0][1], dias)
         if modelos:
-            return {"disponible": True, "lugar": ext[0][2]["nombre"], "dias": dias, "lead_h": 24, "minimo_n": verif.MIN_N, "modelos": modelos, "nota": nota}
+            return _en(request, {"disponible": True, "lugar": ext[0][2]["nombre"], "dias": dias, "lead_h": 24, "minimo_n": verif.MIN_N, "modelos": modelos, "nota": nota})
     cerca = min(PLACES, key=lambda p: sources.haversine(lat, lon, p.lat, p.lon))
     if sources.haversine(lat, lon, cerca.lat, cerca.lon) > 60:
         return {"disponible": False, "motivo": "sin_lugar_cercano"}
     modelos = await asyncio.to_thread(verif.precision, cerca.slug, dias)
-    return {"disponible": bool(modelos), "lugar": cerca.name, "dias": dias, "lead_h": 24, "minimo_n": verif.MIN_N, "modelos": modelos, "nota": nota}
+    return _en(request, {"disponible": bool(modelos), "lugar": cerca.name, "dias": dias, "lead_h": 24, "minimo_n": verif.MIN_N, "modelos": modelos, "nota": nota})
 
 
 class LugarVerifIn(BaseModel):
@@ -426,8 +437,8 @@ class MisLugaresIn(BaseModel):
 async def verif_mis_lugares(request: Request):
     """Tus lugares extra (favoritos o Mi ubicación) en los que se comprueba qué modelo acierta más; máximo 5."""
     sub = account.current(request)["sub"]
-    return {"lugares": await asyncio.to_thread(verif.mis_lugares, sub), "maximo": verif.MAX_EXTRA_PERSONA,
-            "nota": "Se consulta cada lugar una vez cada 6 h (a las 00, 06, 12 y 18 UTC) y solo si Open-Meteo va holgado; hacen falta estaciones oficiales a ≤ 25 km."}
+    return _en(request, {"lugares": await asyncio.to_thread(verif.mis_lugares, sub), "maximo": verif.MAX_EXTRA_PERSONA,
+                         "nota": "Se consulta cada lugar una vez cada 6 h (a las 00, 06, 12 y 18 UTC) y solo si Open-Meteo va holgado; hacen falta estaciones oficiales a ≤ 25 km."})
 
 
 @app.put("/api/verificacion/mis-lugares")
@@ -455,7 +466,7 @@ async def verif_metricas(request: Request, lugar: str | None = Query(None, max_l
         if lugar not in {x["clave"] for x in await asyncio.to_thread(verif.mis_lugares, sub)}:
             raise HTTPException(404, "Lugar desconocido (usa el de un lugar principal o uno de tus lugares extra)")
         lugares = [lugar]
-    return await asyncio.to_thread(verif.metricas, lugares, lead)
+    return _en(request, await asyncio.to_thread(verif.metricas, lugares, lead))
 
 
 @app.get("/api/verificacion/informe")
@@ -464,7 +475,7 @@ async def verif_informe(request: Request, mes: str | None = Query(None, pattern=
     Solo lee lo ya guardado: no gasta consultas externas."""
     sub = account.current(request)["sub"]
     mios = [x["clave"] for x in await asyncio.to_thread(verif.mis_lugares, sub)]
-    return await asyncio.to_thread(verif.informe, [p.slug for p in PLACES] + mios, mes)
+    return _en(request, await asyncio.to_thread(verif.informe, [p.slug for p in PLACES] + mios, mes))
 
 
 @app.get("/api/oficial")
@@ -830,7 +841,7 @@ async def route(request: Request, req: RouteReq):
         out = await ai.generate(ctx, H(request), system=ai.ROUTE_SYSTEM, trim=False, cfg=s_cfg[1])
         if out:
             res["lectura"] = {**out[0].model_dump(), "modelo_ia": out[1]}
-    return res
+    return _en(request, res)
 
 
 class SalidaReq(BaseModel):
@@ -872,7 +883,7 @@ async def salida_por_tramos(request: Request, req: SalidaReq):
         raise HTTPException(422, str(e)) from e
     except (httpx.HTTPError, RuntimeError) as e:
         raise HTTPException(502, f"No se pudo calcular la salida: {e}") from e
-    return {**out, "ruta": nombre}
+    return _en(request, {**out, "ruta": nombre})
 
 
 # ---------- radio ----------
