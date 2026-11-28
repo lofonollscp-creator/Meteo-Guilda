@@ -481,3 +481,10 @@ th{color:var(--ink-3);font-weight:500}
   .icon-btn,.mapbtn,.route-ai-in .go{min-width:44px;min-height:44px}
   summary{display:flex;align-items:center}
 }
+@media (max-width:760px),(pointer:coarse){
+  body .hoy-acts .chip,body .seg button,body .cola .seg button,body #dlg .tabs [role=tab],body .route-ai-in input{min-height:44px}
+}
+@media (max-width:760px),(pointer:coarse){
+  .panes button{min-width:44px}
+  .nav .icon-btn{min-width:0;min-height:0}   /* la barra de iconos superior mantiene su tamaño propio (sin solapes a 320 px) */
+}

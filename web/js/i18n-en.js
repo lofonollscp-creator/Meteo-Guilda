@@ -265,7 +265,7 @@ export const EN = {
   "Aceptable": "Fair", "Buscar: QSL, QTH, ruido…": "Search: QSL, QTH, noise…", "Navegando": "Sailing", "MET Noruega": "MET Norway",
   "Anthropic · Claude (mi clave)": "Anthropic · Claude (my key)", "Mistral · UE (mi clave)": "Mistral · EU (my key)", "OpenAI (mi clave)": "OpenAI (my key)", "OpenRouter (mi clave)": "OpenRouter (my key)",
   "°C · banda = rango entre modelos": "°C · band = range across models",
-  "Actualizar posición": "Update position", "Toca el mapa…": "Tap the map…", "Avisos útiles": "Useful alerts", "¿No lo entiendes? Pregúntale a Guilda…": "Not clear? Ask Guilda…",
+  "Actualizar posición": "Update position", "Asistente": "Assistant", "Toca el mapa…": "Tap the map…", "Avisos útiles": "Useful alerts", "¿No lo entiendes? Pregúntale a Guilda…": "Not clear? Ask Guilda…",
   "¿Por qué lo dice?": "Why does it say that?", "¿coinciden?": "do they match?", "«aquí» y «donde estoy» se refieren a tu ubicación": "“here” and “where I am” refer to your location",
 
   // ---- Sugerencias para el asistente (se envían tal cual: la IA responde en el idioma de la interfaz)
@@ -302,7 +302,7 @@ export const EN_PAT = [
   [/^Mi QTH (\S+)$/, "My QTH $1"], [/^(\d+) de (\d+)$/, "$1 of $2"], [/^(\d+)% iluminada$/, "$1% illuminated"], [/^(\d+) en el catálogo$/, "$1 in the catalogue"],
   [/^(\d+\+?) de (\d+) en el área visible, de más cerca a más lejos de Mi QTH (\S+)\.$/, "$1 of $2 in the visible area, nearest first from My QTH $3."],
   [/^Fuente: HamQTH · hace (\d+) min\. Spots públicos del clúster DX \(hora UTC\)\. Se actualizan cada 2 min como mucho\.$/, "Source: HamQTH · $1 min ago. Public DX cluster spots (UTC). Updated at most every 2 min."],
-  [/^\(XEMA\) a (\d+) km \(hace (\d+) min\) mide$/, "(XEMA) $1 km away ($2 min ago) measures"],
+  [/^\((\w+)\) a (\d+) km \(hace (\d+) (min|h)\) mide$/, "($1) $2 km away ($3 $4 ago) measures"],
   [/^, ([\d,.]+) °C (menos|más) que los modelos\.$/, (_, n, m) => `, ${n} °C ${m === "menos" ? "lower" : "higher"} than the models.`],
   [/^(\d+) modelos en esta variable\. Discrepancia media entre el más bajo y el más alto: (.+)\. Cuanto más separadas las líneas, menos fiable el pronóstico\.$/, "$1 models for this variable. Mean gap between the lowest and highest: $2. The further apart the lines, the less reliable the forecast."],
   [/^Consultando (.+)…$/, "Checking $1…"], [/^(\d+) modelos: pulsa el campo para elegir\.$/, "$1 models: tap the field to choose."],
