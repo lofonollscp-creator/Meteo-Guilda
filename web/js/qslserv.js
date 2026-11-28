@@ -1,10 +1,10 @@
 // Cuaderno conectado con LoTW, eQSL y QRZ (Radio → Cuaderno → Servicios). Las credenciales se escriben SOLO aquí: viajan una vez al servidor,
 // que las guarda cifradas y nunca las devuelve. Subir y bajar confirmaciones trabajan sobre el cuaderno sincronizado (clave). Ver backend/meteoguilda/qsl_servicios.py.
-import { $, $$, api, esc } from "./util.js";
+import { $, $$, api, esc, LOC } from "./util.js";
 import { syncing, call } from "./sync.js";
 
 const json = { "content-type": "application/json" };
-const fecha = (iso) => (iso ? new Date(iso).toLocaleString("es", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "nunca");
+const fecha = (iso) => (iso ? new Date(iso).toLocaleString(LOC, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "nunca");
 
 function form(id, s) {
   if (id === "qrz") return `<div class="field" style="margin:0"><label for="qs-qrz-key">Clave del logbook de QRZ</label><input id="qs-qrz-key" type="password" autocomplete="off" placeholder="XXXX-XXXX-XXXX-XXXX"></div>`;

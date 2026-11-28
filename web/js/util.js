@@ -1,7 +1,9 @@
+import { LOC } from "./i18n.js";
+export { LOC, lang, t } from "./i18n.js";
 export const $ = (s, r = document) => r.querySelector(s);
 export const $$ = (s, r = document) => [...r.querySelectorAll(s)];
-export const nf = new Intl.NumberFormat("es", { maximumFractionDigits: 0 });
-export const nf1 = new Intl.NumberFormat("es", { maximumFractionDigits: 1 });
+export const nf = new Intl.NumberFormat(LOC, { maximumFractionDigits: 0 });
+export const nf1 = new Intl.NumberFormat(LOC, { maximumFractionDigits: 1 });
 export const minus = (s) => String(s).replace("-", "−");
 export const t0 = (v) => (v == null ? "–" : minus(nf.format(v)));
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -9,21 +11,30 @@ export const LS = {
   get(k, d = null) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
 };
+/** Mensaje comprensible para un fallo de la API sin detalle propio. */
+export const httpMsg = (st) => st === 429 ? "Demasiadas consultas seguidas: espera un minuto y vuelve a intentarlo."
+  : st === 401 || st === 403 ? "No tienes permiso para esto. Vuelve a iniciar sesión."
+  : st === 404 ? "No se ha encontrado lo que buscabas."
+  : st >= 500 ? "El servidor no responde ahora mismo. Inténtalo de nuevo en unos minutos."
+  : `Error ${st}`;
 export const api = async (url, opts) => {
-  const r = await fetch(url, opts);
+  let r;
+  try { r = await fetch(url, opts); }
+  catch { throw new Error(navigator.onLine === false ? "Sin conexión. Cuando vuelva la red, inténtalo de nuevo." : "No se ha podido contactar con el servidor. Comprueba tu conexión."); }
   const off = document.getElementById("offline");
   if (off) off.hidden = !r.headers.get("x-from-cache");
   if (r.status === 401 && r.headers.get("x-auth") === "login") { location.href = "/api/auth/login?return_to=" + encodeURIComponent(location.pathname + location.search); return new Promise(() => {}); }
-  if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(typeof e.detail === "string" ? e.detail : `Error ${r.status}`); }
+  if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(typeof e.detail === "string" ? e.detail : httpMsg(r.status)); }
   return r.json();
 };
 export const debounce = (fn, ms = 250) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
-export const COMPASS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSO", "SO", "OSO", "O", "ONO", "NO", "NNO"];
+export const COMPASS = LOC === "es" ? ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSO", "SO", "OSO", "O", "ONO", "NO", "NNO"]
+  : ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
 export const compass = (d) => COMPASS[Math.round(d / 22.5) % 16];
-export const wd = (iso) => { const [y, m, d] = iso.slice(0, 10).split("-").map(Number); return new Date(y, m - 1, d).toLocaleDateString("es", { weekday: "short", day: "numeric" }).replace(".", ""); };
+export const wd = (iso) => { const [y, m, d] = iso.slice(0, 10).split("-").map(Number); return new Date(y, m - 1, d).toLocaleDateString(LOC, { weekday: "short", day: "numeric" }).replace(".", ""); };
 export const hh = (iso) => iso.slice(11, 13) + "h";
 export const fmtMin = (m) => (m >= 60 ? `${Math.floor(m / 60)} h ${String(Math.round(m % 60)).padStart(2, "0")} min` : `${Math.round(m)} min`);
-export const fmtDT = (iso) => new Date(iso).toLocaleString("es", { weekday: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+export const fmtDT = (iso) => new Date(iso).toLocaleString(LOC, { weekday: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 export const slug = (lat, lon) => `${lat.toFixed(3)},${lon.toFixed(3)}`;
 
 /* ----- Maidenhead ----- */

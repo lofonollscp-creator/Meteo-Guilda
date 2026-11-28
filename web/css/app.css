@@ -98,9 +98,7 @@ body[data-section="learn"] .colb{border-right:0}
 }
 
 /* ---------- Componentes base ---------- */
-.cola-head{padding:18px 18px 10px}
-.cola-head h2{font:600 19px/1.1 var(--serif);margin:0 0 4px}
-.cola-head p{margin:0;font-size:12.5px;color:var(--ink-3)}
+
 .group-label{padding:14px 18px 6px;font-size:11px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;color:var(--ink-3);display:flex;justify-content:space-between;align-items:center}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:9px 16px;border-radius:var(--radius);background:var(--accent);color:var(--accent-ink);font-weight:500;font-size:13.5px;transition:filter .12s,transform .06s}
 .btn:hover{filter:brightness(1.08)} .btn:active{transform:translateY(1px)}
@@ -332,11 +330,6 @@ pre.code{background:var(--bg);border:1px solid var(--line);border-radius:var(--r
 .rosebox svg:not(.ic),.sunbox svg:not(.ic){display:block;max-width:100%;height:auto}
 .rosebox{display:grid;place-items:center}
 .pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
-.pcard{display:grid;gap:3px;text-align:left;padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:var(--surface);transition:border-color .12s,transform .08s,box-shadow .12s}
-.pcard:hover{border-color:var(--accent);box-shadow:0 6px 18px rgba(0,0,0,.07);transform:translateY(-1px)}
-.pcard .pn{font:500 18px/1.15 var(--serif)} .pcard .pa{font-size:12.5px;color:var(--ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.pcard .pt{display:flex;justify-content:space-between;align-items:flex-end;margin-top:8px} .pcard .pt .num{font-size:32px;font-weight:500;line-height:1}
-.pcard .spark{width:100%;height:34px;margin-top:6px} .pcard .pm{display:flex;justify-content:space-between;align-items:center;margin-top:6px;font-size:12px;color:var(--ink-2)}
 .quick{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
 .quick a{display:flex;gap:10px;align-items:center;padding:12px 14px;border:1px solid var(--line);border-radius:var(--radius);background:var(--surface);color:var(--ink);text-decoration:none;font-size:14px;font-weight:500}
 .quick a:hover{border-color:var(--accent)} .quick .ic{color:var(--accent)}
@@ -480,8 +473,6 @@ html,body{overscroll-behavior:none}
 .myloc-cta p{margin:0;font-size:12.5px;color:var(--ink-3);line-height:1.4}
 .myloc-act{display:flex;gap:8px;flex-wrap:wrap;padding:6px 18px 2px}
 #loc-msg{padding:0 18px;margin:4px 0}
-.pcard.cta{text-align:left;border:1.5px dashed var(--accent);background:var(--accent-soft);display:grid;gap:6px;align-content:start}
-.pcard.cta .pn{display:flex;align-items:center;gap:6px;color:var(--accent)}
 .actseg{display:flex;flex-wrap:wrap;gap:4px;height:auto;margin:6px 0 10px}
 .actseg button{padding:6px 12px}
 .actnow{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
@@ -493,7 +484,6 @@ html,body{overscroll-behavior:none}
 .results button.r .icon-btn{position:static;flex:none;width:30px;height:30px}
 .results button.r .icon-btn svg{position:static;width:16px;height:16px}
 .search kbd{pointer-events:none}
-.search .kbd-2{right:52px}
 /* ---------- Asistente: interfaz del chat ---------- */
 .chat header{gap:10px}
 .chat .chat-av,.chat .m .av{flex:none;display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:50%;background:var(--accent-soft);color:var(--accent)}
@@ -711,9 +701,6 @@ th{letter-spacing:0;text-transform:none;font-size:12px;font-weight:500;border-bo
 td{border-bottom-color:color-mix(in srgb,var(--ink) 7%,transparent)}
 .tablewrap{background:var(--bg);border-radius:18px;padding:6px 14px}
 .foot{border-top:0}
-.pcard{border:0;border-radius:22px;background:var(--bg);padding:18px}
-.pcard:hover{box-shadow:var(--ring),var(--sh);transform:none}
-.pcard .pn{font:600 16px/1.2 var(--sans);letter-spacing:-.02em}
 .quick a{border:0;border-radius:18px;background:var(--bg);padding:14px 16px}
 .quick a:hover{box-shadow:var(--ring),var(--sh)}
 .avisos .aviso{border:0;border-radius:20px}
@@ -866,9 +853,7 @@ body.chat-open .askstick{opacity:.35;pointer-events:none}
 }
 
 /* ---------- Inicio con Guilda, lectura de IA y búsqueda ---------- */
-.home-head{margin-top:26px}
-.home-head h1{font:700 clamp(36px,4vw,50px)/1.05 var(--sans);letter-spacing:-.04em}
-.d-head p.eyebrow{margin:0 0 6px;font-size:14.5px;color:var(--ink-3);text-transform:capitalize}
+
 .insights{background:var(--bg);border-radius:26px;padding:22px 24px}
 .ins-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:6px}
 .ins-head .small{font-size:12.5px;color:var(--ink-3)}
@@ -894,9 +879,7 @@ body.chat-open .askstick{opacity:.35;pointer-events:none}
 .results .r-ai .ic2{width:34px;height:34px;border-radius:12px;background:var(--aig);color:#fff;display:grid;place-items:center;flex:none}
 .results .r-ai .ic2 svg{stroke:#fff;fill:none}
 .results .r-ai b{color:var(--ai)}
-.d-head p.eyebrow{text-transform:none}
 #insights{margin-top:30px}
-.home-head{margin-top:22px}
 /* Aprende: índice en tarjetas */
 .learn-home h1{font:650 clamp(30px,3.4vw,42px)/1.08 var(--sans);letter-spacing:-.035em;margin:22px 0 8px;max-width:20ch}
 .learn-home .lead{font:400 18px/1.55 var(--sans);color:var(--ink-3);max-width:60ch;margin:0}
@@ -943,9 +926,6 @@ body.chat-open .askstick{opacity:.35;pointer-events:none}
 .chat .dc-main{display:flex;align-items:flex-end;gap:18px;margin-top:10px;flex-wrap:wrap}
 .chat .dc-main>b{font:650 40px/1 var(--sans);letter-spacing:-.04em}
 .chat .dc-main>div{display:flex;flex-direction:column;gap:2px;font-size:12.5px;color:var(--ink-2);padding-bottom:3px}
-.chat .dc-bars{display:flex;align-items:flex-end;gap:4px;height:40px;margin-top:14px}
-.chat .dc-bars i{flex:1;border-radius:5px;background:var(--line);min-height:6px}
-.chat .dc-bars i.on{background:var(--ai)}
 .chat .dc-days{display:grid;grid-template-columns:repeat(auto-fit,minmax(64px,1fr));gap:8px;margin-top:14px;padding-top:12px;border-top:1px solid color-mix(in srgb,var(--ink) 7%,transparent)}
 .chat .dc-days div{display:flex;flex-direction:column;gap:1px;font-size:12px;color:var(--ink-3)}
 .chat .dc-days small{text-transform:capitalize;font-size:12px}

@@ -1,4 +1,4 @@
-import { $, $$, esc } from "./util.js";
+import { $, $$, esc, lang } from "./util.js";
 import { GROUPS, TOPICS } from "./learn-data.js";
 import { icon } from "./icons.js";
 
@@ -29,7 +29,7 @@ export function show(parts) {
     return;
   }
   const i = TOPICS.indexOf(t), prev = TOPICS[i - 1], next = TOPICS[i + 1];
-  ctx.colb.innerHTML = `<article class="article"><div class="lbl">${GROUPS[t.g]}</div><h1>${esc(t.t)}</h1><p class="lead">${esc(t.lead)}</p>${t.html}
+  ctx.colb.innerHTML = `<article class="article"><div class="lbl">${GROUPS[t.g]}</div><h1>${esc(t.t)}</h1><p class="lead">${esc(t.lead)}</p>${lang === "es" ? t.html : `<p class="note">This guide is only available in Spanish for now; ask Guilda to explain it in English.</p><div lang="es" data-no-i18n>${t.html}</div>`}
     <nav class="row" style="justify-content:space-between;margin-top:36px;padding-top:16px;border-top:1px solid var(--line)">${prev ? `<a class="navlink" href="#/learn/${prev.id}">${icon("left", 15)} ${esc(prev.t)}</a>` : "<span></span>"}${next ? `<a class="navlink" href="#/learn/${next.id}">${esc(next.t)} ${icon("right", 15)}</a>` : ""}</nav></article>`;
   ctx.colb.scrollTop = 0;
 }

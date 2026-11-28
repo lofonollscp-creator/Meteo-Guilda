@@ -1,4 +1,4 @@
-import { $, $$, api, esc, nf, nf1, t0, LS, debounce, fmtMin, fmtDT, distKm, compass } from "./util.js";
+import { $, $$, api, esc, nf, nf1, t0, LS, debounce, fmtMin, fmtDT, distKm, compass, LOC } from "./util.js";
 import { renderCharts, renderProfile } from "./charts.js";
 import { icon } from "./icons.js";
 import { seal } from "./hoy.js";
@@ -178,7 +178,7 @@ function hover(km) {
 }
 
 /* ---------- resultado ---------- */
-const timeOf = (iso) => new Date(iso).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" });
+const timeOf = (iso) => new Date(iso).toLocaleTimeString(LOC, { hour: "2-digit", minute: "2-digit" });
 function gpxOf(r) {
   return `<?xml version="1.0" encoding="UTF-8"?><gpx version="1.1" creator="Meteo Guilda" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>Meteo Guilda ${r.distancia_km} km</name><trkseg>${r.geometria.map(([lo, la]) => `<trkpt lat="${la}" lon="${lo}"/>`).join("")}</trkseg></trk></gpx>`;
 }

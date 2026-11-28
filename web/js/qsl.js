@@ -129,7 +129,7 @@ function rowsPaint() {
   $("#qrows").innerHTML = list.slice(0, 300).map((q) => `<tr><td><b>${esc(q.call)}</b>${q.name ? `<br><small style="color:var(--ink-3)">${esc(q.name)}</small>` : ""}</td><td class="num">${esc(new Date(q.qso_at).toISOString().slice(0, 16).replace("T", " "))}</td><td>${esc(q.band || "–")} · ${esc(q.mode || "–")}</td><td class="num">${esc(q.grid || "–")}</td>
     <td><button class="st ${q.qsl_sent ? "on" : ""}" data-id="${q.id}" data-act="qsl_sent" type="button">Enviada</button> <button class="st ${q.qsl_rcvd ? "on" : ""}" data-id="${q.id}" data-act="qsl_rcvd" type="button">Recibida</button></td>
     <td style="white-space:nowrap"><button class="icon-btn" data-id="${q.id}" data-act="card" aria-label="Tarjeta QSL" title="Tarjeta QSL" style="width:30px;height:30px">${icon("card", 16)}</button><button class="icon-btn" data-id="${q.id}" data-act="del" aria-label="Borrar" title="Borrar" style="width:30px;height:30px">${icon("trash", 16)}</button></td></tr>`).join("") ||
-    `<tr><td colspan="6" class="empty" style="text-align:center;padding:20px">${rows.length ? "Sin resultados" : "Todavía no has registrado ningún contacto"}</td></tr>`;
+    `<tr><td colspan="6" class="empty" style="text-align:center;padding:20px">${rows.length ? "Sin resultados: prueba con otro indicativo o quita los filtros." : "Todavía no has registrado ningún contacto. Rellena el formulario «Nuevo contacto» o importa un fichero ADIF."}</td></tr>`;
   $("#qcount").textContent = `${list.length} de ${rows.length}`;
 }
 function statsPaint() {

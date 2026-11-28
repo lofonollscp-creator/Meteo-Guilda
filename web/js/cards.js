@@ -1,5 +1,5 @@
 // Tarjetas de datos del asistente: previsión (con gráfico por pestañas y cursor), ruta, contraste con estaciones y acciones (guardar lugar, Mi ubicación).
-import { api, esc, LS, toLocator } from "./util.js";
+import { api, esc, LS, toLocator, LOC } from "./util.js";
 import { icon } from "./icons.js";
 import { setQth } from "./qth.js";
 import { pushSettings } from "./sync.js";
@@ -46,14 +46,14 @@ const contraste = (k) => {
 };
 
 const qsoTxt = (q = {}) => `¿Anoto el contacto con <b>${esc(q.call)}</b>${[q.band, q.mode, q.freq_mhz && q.freq_mhz + " MHz", q.rst_sent && "RST " + q.rst_sent + "/" + (q.rst_rcvd || "–")].filter(Boolean).length ? " (" + esc([q.band, q.mode, q.freq_mhz && q.freq_mhz + " MHz", q.rst_sent && "RST " + q.rst_sent + "/" + (q.rst_rcvd || "–")].filter(Boolean).join(" · ")) + ")" : ""} en tu cuaderno, con la fecha y hora de ahora?`;
-const pasoTxt = (p = {}, lugar = "") => `¿Te aviso 5 min antes del paso de <b>${esc(p.satelite)}</b> sobre ${esc(short(lugar))}? Sale a las ${p.aos ? new Date(p.aos).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" }) : "–"} y llega a ${p.max_el}° de elevación. <small>Solo suena con esta pestaña abierta.</small>`;
+const pasoTxt = (p = {}, lugar = "") => `¿Te aviso 5 min antes del paso de <b>${esc(p.satelite)}</b> sobre ${esc(short(lugar))}? Sale a las ${p.aos ? new Date(p.aos).toLocaleTimeString(LOC, { hour: "2-digit", minute: "2-digit" }) : "–"} y llega a ${p.max_el}° de elevación. <small>Solo suena con esta pestaña abierta.</small>`;
 
 /** HTML de una tarjeta. `m`/`k`: posición en la conversación (para la interacción). */
 export function dataCard(c, m, k) {
   const at = `data-m="${m}" data-k="${k}"`;
   if (c.tipo === "prevision") {
     const n = c.ahora || {}, link = `#/forecast/p/${(+c.lat).toFixed(4)},${(+c.lon).toFixed(4)},${encodeURIComponent(c.lugar)}`;
-    const days = (c.dias || []).map((d) => `<div><small>${esc(new Date(d.fecha + "T12:00").toLocaleDateString("es", { weekday: "short" }))}</small><b>${rd(d.temp_max_c)}°</b><span>${rd(d.temp_min_c)}°</span>${d.lluvia_mm >= 0.5 ? `<em>${d.lluvia_mm} mm</em>` : ""}</div>`).join("");
+    const days = (c.dias || []).map((d) => `<div><small>${esc(new Date(d.fecha + "T12:00").toLocaleDateString(LOC, { weekday: "short" }))}</small><b>${rd(d.temp_max_c)}°</b><span>${rd(d.temp_min_c)}°</span>${d.lluvia_mm >= 0.5 ? `<em>${d.lluvia_mm} mm</em>` : ""}</div>`).join("");
     const tabs = Object.entries(PLOT).filter(([, [, , key]]) => (c[key] || []).filter((x) => x != null).length > 2).map(([id, [t]], i) => `<button type="button" role="tab" aria-selected="${i === 0}" data-tab="${id}">${t}</button>`).join("");
     return `<div class="dcard" ${at}><div class="dc-h"><span>${esc(short(c.lugar))}</span><a href="${link}">Abrir ${icon("right", 12)}</a></div>
       <div class="dc-main"><b>${rd(n.temp)}°</b><div><span>${rd(n.viento)} km/h ${esc(n.dir || "")}</span><span>${n.lluvia >= 0.1 ? n.lluvia + " mm/3 h" : "Sin lluvia"}</span><span>Confianza ${esc(n.confianza || "–")}${c.modelos ? ` · ${c.modelos} modelos` : ""}</span></div></div>
@@ -96,7 +96,7 @@ export function dataCard(c, m, k) {
       <div class="dc-acts"><button type="button" data-act="ask" data-q="¿Es buen momento para bañarse o salir en barca en ${esc(short(c.lugar))}?">${icon("spark", 14)} ¿Salgo al mar?</button></div></div>`;
   }
   if (c.tipo === "satelites") {
-    const f = (t) => new Date(t).toLocaleString("es", { weekday: "short", hour: "2-digit", minute: "2-digit" });
+    const f = (t) => new Date(t).toLocaleString(LOC, { weekday: "short", hour: "2-digit", minute: "2-digit" });
     const rows = (c.pasos || []).map((x) => `<div class="sat-r"><b>${esc(x.satelite)}</b><span>${f(x.aos)}</span><span>${x.max_el}° máx.</span><span>${Math.round((x.duracion_s || 0) / 60)} min</span></div>`).join("");
     return `<div class="dcard" ${at}><div class="dc-h"><span>Próximos pasos · ${esc(short(c.lugar))}</span></div>${rows}
       <div class="dc-acts"><button type="button" data-act="ask" data-q="¿Qué frecuencia y modo uso en el mejor paso?">${icon("spark", 14)} ¿Qué frecuencia uso?</button></div></div>`;

@@ -37,3 +37,14 @@ El nivel de riesgo (verde/ámbar/rojo) y las mejores ventanas se calculan con re
 El planificador de salidas por tramos (`salidas.py`, nov-2026) sigue la misma regla: añade reglas por perfil — monte (cota de nieve frente a la
 altitud del tramo, sensación térmica, niebla en cotas altas, tormentas por la tarde), carretera (hielo, niebla, viento lateral, noche con lluvia) y mar
 (oleaje, viento y rachas en nudos, tormenta, noche) — y el equipo sugerido también sale de reglas comprobables, no de un modelo de lenguaje.
+
+## Idiomas de la interfaz (nov-2026)
+
+Para el concurso internacional la web se ve en español o en inglés sin paso de compilación. `web/js/i18n.js` elige el idioma
+(Ajustes › Cuenta o, si no, el navegador: es/ca/gl/eu → español; el resto → inglés), pone `lang` en `<html>` y traduce con el
+diccionario `web/js/i18n-en.js`, cuya clave es el texto en español. Las secciones siguen pintando su HTML en español; en inglés, un
+`MutationObserver` cambia los nodos de texto y los atributos `title`, `aria-label`, `placeholder` y `alt` cuyo texto completo esté en el
+diccionario (o en una expresión de `EN_PAT` para los textos con cifras). No se traduce lo marcado con `data-no-i18n`: la respuesta de la IA,
+los mensajes de la persona y el cuerpo de las guías de Aprende (que van con `lang="es"`). Fechas y números usan `Intl` con `en-GB`. El
+asistente recibe `idioma: "en"` y el backend le añade una línea al prompt para que responda en inglés. Un texto nuevo sin entrada en el
+diccionario se ve en español: basta con añadirlo.
