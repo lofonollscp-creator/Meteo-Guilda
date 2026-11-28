@@ -1010,7 +1010,8 @@ dialog#dlg .qsl-acts .btn:focus-visible{outline-offset:2px}
   body[data-section="learn"] .app::after{content:"Aprende"}
   .app:has(#install:not([hidden]))::after{display:none}
 }
-@media (max-width:340px){.nav #acctbtn{left:8px}.nav #theme{left:44px}.nav #install{left:80px}.app::after{left:88px;font-size:15px}}
+/* ≤ 340 px: los botones miden 44 px (objetivo táctil, v3.css), así que van separados 48 px; sin solapes a 320 px */
+@media (max-width:340px){.nav #acctbtn{left:8px}.nav #theme{left:56px}.nav #install{left:104px}.app::after{display:none}}   /* el título no cabe junto a Lista/Detalle/Mapa; la sección ya se ve en la barra inferior */
 
 /* ---------- Contraste modelos vs. estaciones (vista de previsión) ---------- */
 .contr{display:flex;gap:12px;align-items:flex-start;padding:12px 14px;border-radius:16px;background:var(--bg);margin:0 0 12px;font-size:13.5px}

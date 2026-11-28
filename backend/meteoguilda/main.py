@@ -838,7 +838,7 @@ async def route(request: Request, req: RouteReq):
                "nivel_global": res["nivel_global"], "nivel_texto": res["nivel_texto"],
                "muestras": [{k: m.get(k) for k in ("d_km", "ele", "t", "nivel", "motivos", "meteo")} for m in res["muestras"]],
                "ventanas": res["ventanas"]}
-        out = await ai.generate(ctx, H(request), system=ai.ROUTE_SYSTEM, trim=False, cfg=s_cfg[1])
+        out = await ai.generate(ctx, H(request), system=ai.ROUTE_SYSTEM + ("\nLa persona usa la interfaz en inglés: redacta todos los textos en inglés." if _idioma(request) == "en" else ""), trim=False, cfg=s_cfg[1])
         if out:
             res["lectura"] = {**out[0].model_dump(), "modelo_ia": out[1]}
     return _en(request, res)

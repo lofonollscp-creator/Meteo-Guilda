@@ -52,7 +52,7 @@ function bloqueVar(m, ven, [k, nombre, d]) {
 }
 
 function pintarAcierto(host, m) {
-  const ven = host.dataset.ven || "7d";
+  const ven = host.dataset.periodo || "7d";
   const top = m.mejor?.[ven] || {};
   const res = VARS.map(([k, nombre]) => [nombre, top[k]?.oficial || top[k]?.aprs]).filter(([, v]) => v);
   $(".vm-body", host).innerHTML = `
@@ -77,14 +77,14 @@ function acierto(box, lugares, actual) {
   const host = document.createElement("section");
   host.className = "vm";
   host.setAttribute("aria-labelledby", "vm-tit");
-  host.dataset.ven = "7d";
+  host.dataset.periodo = "7d";
   host.dataset.lugar = pre?.lugar || "";
   host.innerHTML = `<h3 id="vm-tit" class="vm-tit">Acierto de la previsión</h3>
     <p class="note">Error medio de cada modelo a 24 h vista frente a lo medido. Cuanto más bajo, mejor.</p>
     <div class="vm-ctl">
       <div class="field"><label for="vm-lugar">Lugar</label><select id="vm-lugar"><option value="">Todos los lugares principales</option>
         ${lugares.map((l) => `<option value="${esc(l.lugar)}"${l.lugar === host.dataset.lugar ? " selected" : ""}>${esc(l.nombre)}</option>`).join("")}</select></div>
-      <span class="seg" role="group" aria-label="${esc(t("Periodo"))}">${VENT.map(([k, l]) => `<button type="button" data-ven="${k}" aria-pressed="${k === host.dataset.ven}">${l}</button>`).join("")}</span>
+      <span class="seg" role="group" aria-label="${esc(t("Periodo"))}">${VENT.map(([k, l]) => `<button type="button" data-ven="${k}" aria-pressed="${k === host.dataset.periodo}">${l}</button>`).join("")}</span>
     </div>
     <div class="vm-body" aria-live="polite"><div class="skeleton" style="height:120px;border-radius:12px"></div></div>
     <details class="field"><summary class="note">Cómo se mide</summary><div class="note vm-met">
@@ -94,7 +94,7 @@ function acierto(box, lugares, actual) {
       <p>El viento, la lluvia y las balizas APRS se acaban de empezar a registrar: sus cifras irán apareciendo y ganando peso con los días. Las balizas APRS suelen estar más bajas o resguardadas, así que su sesgo de viento es esperable.</p>
     </div></details>`;
   box.prepend(host);
-  $$("[data-ven]", host).forEach((b) => b.addEventListener("click", () => { host.dataset.ven = b.dataset.ven; if (host._m) pintarAcierto(host, host._m); }));
+  $$("[data-ven]", host).forEach((b) => b.addEventListener("click", () => { host.dataset.periodo = b.dataset.ven; if (host._m) pintarAcierto(host, host._m); }));
   $("#vm-lugar", host).addEventListener("change", (e) => { host.dataset.lugar = e.target.value; cargarAcierto(host); });
   cargarAcierto(host);
 }
