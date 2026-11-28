@@ -198,3 +198,17 @@ def test_prediccion_oficial_sin_clave_se_lo_dice_al_modelo(cli, monkeypatch):  #
     d = cli.post("/api/assistant", json={"messages": [{"role": "user", "content": "¿qué dice el Meteocat de Vielha?"}]}).json()
     assert d["herramientas"][0]["nombre"] == "prediccion_oficial" and d["herramientas"][0]["etiqueta"] == "Predicción oficial (Meteocat)"
     assert "usa la de los modelos" in vistos[1][-1]["content"]
+
+
+def test_responde_en_el_idioma_de_la_interfaz(cli, monkeypatch):  # noqa: F811
+    vistos = []
+
+    async def comp(http, cfg, system, messages, **k):
+        vistos.append(system)
+        return "Hello."
+    monkeypatch.setattr(ai, "complete", comp)
+    assert cli.post("/api/assistant", json={"messages": [{"role": "user", "content": "hi"}], "idioma": "en"}).status_code == 200
+    assert "responde siempre en inglés" in vistos[-1]
+    cli.post("/api/assistant", json={"messages": [{"role": "user", "content": "hola"}]})
+    assert "en inglés" not in vistos[-1]
+    assert cli.post("/api/assistant", json={"messages": [{"role": "user", "content": "x"}], "idioma": "fr"}).status_code == 422

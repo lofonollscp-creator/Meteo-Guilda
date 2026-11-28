@@ -1,6 +1,9 @@
 // Modo Live: charla por voz con Guilda. Usa el reconocimiento y la síntesis de voz del propio navegador (Web Speech API): no se sube ningún
 // audio a nuestros servidores. Chrome y Safari lo ofrecen; en navegadores sin soporte el botón no aparece.
 import { icon } from "./icons.js";
+import { lang as uiLang } from "./i18n.js";
+
+const VOZ = uiLang === "en" ? "en-GB" : "es-ES", VB = VOZ.slice(0, 2), VRE = new RegExp(`^${VB}[-_]${VOZ.slice(3)}`, "i");
 
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 export const liveSupported = () => !!SR && "speechSynthesis" in window;
@@ -35,7 +38,7 @@ export function startLive({ root, ask, onClose }) {
   let rec = null, state = "paused", dead = false, quiet = 0, voice = null, gen = 0, wd = 0;
   const keep = [];             // Chrome recoge las locuciones sin referencia antes de que terminen y no avisa: se guardan hasta acabar
   const set = (s, msg) => { state = s; orb.className = "orb st-" + s; st.textContent = msg ?? LABEL[s] ?? ""; };
-  const pickVoice = () => { const v = speechSynthesis.getVoices(); voice = v.find((x) => /^es[-_]ES/i.test(x.lang) && /natural|premium|neural|online/i.test(x.name)) || v.find((x) => /^es[-_]ES/i.test(x.lang)) || v.find((x) => /^es/i.test(x.lang)) || null; };
+  const pickVoice = () => { const v = speechSynthesis.getVoices(); voice = v.find((x) => VRE.test(x.lang) && /natural|premium|neural|online/i.test(x.name)) || v.find((x) => VRE.test(x.lang)) || v.find((x) => x.lang.toLowerCase().startsWith(VB)) || null; };
   pickVoice(); speechSynthesis.addEventListener?.("voiceschanged", pickVoice);
   try { speechSynthesis.speak(new SpeechSynthesisUtterance("")); } catch {}      // «desbloquea» la voz dentro del gesto de la persona (Safari/iOS)
 
@@ -45,7 +48,7 @@ export function startLive({ root, ask, onClose }) {
     const my = ++gen; clearTimeout(wd); speechSynthesis.cancel(); try { rec?.abort(); } catch {}
     set("listening"); setTimeout(() => start(my, 0), delay);
   }
-  function start(my, tries, lang = "es-ES") {
+  function start(my, tries, lang = VOZ) {
     if (dead || my !== gen) return;
     const r = new SR(); rec = r; r.lang = lang; r.interimResults = true; r.continuous = false; r.maxAlternatives = 1;
     let final = "", interim = "", done = false, err = "";
@@ -58,7 +61,7 @@ export function startLive({ root, ask, onClose }) {
       err = e.error;
       if (err === "not-allowed" || err === "service-not-allowed") { set("error", "No tengo permiso para usar el micrófono. Actívalo en los ajustes del navegador para este sitio."); dead = true; setTimeout(close, 4000); }
       else if (err === "audio-capture") set("error", "No encuentro ningún micrófono. Conéctalo o escribe tu pregunta.");
-      else if (err === "language-not-supported" && lang !== "es") { done = true; start(my, tries, "es"); }
+      else if (err === "language-not-supported" && lang !== VB) { done = true; start(my, tries, VB); }
       else if (err === "network") set("error", "El reconocimiento de voz de tu navegador no responde ahora. Toca el círculo para reintentarlo o escribe.");
     };
     r.onend = async () => {
@@ -89,7 +92,7 @@ export function startLive({ root, ask, onClose }) {
       if (dead || state !== "speaking" || my !== gen) return;
       if (i >= parts.length) { keep.length = 0; return listen(); }
       const t = parts[i++].trim(); if (!t) return next();
-      const u = new SpeechSynthesisUtterance(t); u.lang = "es-ES"; if (voice) u.voice = voice; u.rate = 1.05;
+      const u = new SpeechSynthesisUtterance(t); u.lang = VOZ; if (voice) u.voice = voice; u.rate = 1.05;
       u.onend = next; u.onerror = next; keep.push(u); speechSynthesis.speak(u);
     };
     setTimeout(next, 150);                                      // Chrome pierde la primera locución si se habla justo tras cancel()

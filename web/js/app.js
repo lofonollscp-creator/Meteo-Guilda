@@ -6,6 +6,7 @@ import * as account from "./account.js";
 import * as assistant from "./assistant.js";
 import { initPantalla } from "./pantalla.js";
 import { getQth, hasQth } from "./qth.js";
+import { startI18n } from "./i18n.js";
 
 const BRAND = { forecast: ["Meteo Guilda", "Datos abiertos y balizas reales"], routes: ["Meteo Guilda", "Rutas con el tiempo a la hora de paso"],
   radio: ["Radio Guilda", "Repetidores, propagación y satélites"], learn: ["Guilda", "Meteo y radio, explicadas"] };
@@ -225,6 +226,7 @@ function syncView(box, msg = "") {
 }
 ctx.openDialog = openDialog;
 
+startI18n();
 hydrate(document);
 initPantalla();
 caches?.keys().then((k) => { window.__mgv = (k.find((x) => /^guilda-v\d+$/.test(x)) || "").replace("guilda-", ""); }).catch(() => {});

@@ -1,6 +1,6 @@
 // «Hoy» (rediseño Concurso 2026): titular de la previsión con su sello, cifras clave, 48 h con el abanico de modelos y mejor momento por actividad.
 // Todo sale de la API real (/api/forecast, /api/air, /api/activities, /api/activity); si algo falla, ese bloque se oculta y el resto sigue.
-import { $, api, esc, nf1, t0, wd } from "./util.js";
+import { $, api, esc, nf1, t0, wd, LOC } from "./util.js";
 import { icon } from "./icons.js";
 
 const CONF_N = { baja: 1, media: 2, alta: 3 };
@@ -32,7 +32,7 @@ export async function paint(ctx, at, name, href, alive, names = {}) {
     if (b.dataset.hoy === "why") ctx.ask?.(`Explícame la previsión de hoy y mañana en ${name}: qué dicen los modelos, en qué discrepan y qué datos lo sostienen.`);
     if (b.dataset.hoy === "say") { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(p.resumen || ""); u.lang = "es-ES"; speechSynthesis.speak(u); }
   };
-  ctx.top?.({ fresh: `Actualizado ${new Date(fc.generado * 1000).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" })} · ${nm} modelos` });
+  ctx.top?.({ fresh: `Actualizado ${new Date(fc.generado * 1000).toLocaleTimeString(LOC, { hour: "2-digit", minute: "2-digit" })} · ${nm} modelos` });
 
   // cifras clave
   const n = T[0], d0 = c.dias?.[0], rain48 = T.slice(0, 16).reduce((s, x) => s + (x.lluvia_mm?.mean || 0), 0);
@@ -84,7 +84,7 @@ async function paintBest(at, alive) {
     const w = r?.ventanas?.[0];
     if (!w) return `<div class="best"><span>${esc(a.nombre)}</span><span class="bar"></span><span class="num bw">sin ventana</span></div>`;
     const h0 = +w.desde.slice(11, 13), h1 = +w.hasta.slice(11, 13) || 24, len = h1 > h0 ? h1 - h0 : 24 - h0 + h1;
-    const day = w.desde.slice(0, 10) === today ? "" : new Date(w.desde.slice(0, 10) + "T12:00").toLocaleDateString("es", { weekday: "short" }).replace(".", "") + " ";
+    const day = w.desde.slice(0, 10) === today ? "" : new Date(w.desde.slice(0, 10) + "T12:00").toLocaleDateString(LOC, { weekday: "short" }).replace(".", "") + " ";
     return `<div class="best" title="${esc(a.nombre)}: ${w.puntuacion}/100"><span>${esc(a.nombre)}</span><span class="bar"><i class="${a.id === "estrellas" ? "ai" : ""}" style="left:${(h0 / 24) * 100}%;width:${Math.max(3, (Math.min(len, 24 - h0) / 24) * 100)}%"></i></span><span class="num bw">${esc(day)}${w.desde.slice(11, 13)}–${w.hasta.slice(11, 13)} h</span></div>`;
   });
   box.innerHTML = `<h2>Mejor momento para</h2><p class="sub">Primera ventana buena de cada actividad; la barra marca la franja sobre las 24 h.</p><div class="bests">${rows.join("")}</div>`;

@@ -1,5 +1,5 @@
 // Guilda IA: barra «Pregunta…» en todas las pantallas y asistente de chat con datos reales (panel flotante o pantalla completa con historial y fuentes).
-import { $, $$, api, esc, LS } from "./util.js";
+import { $, $$, api, esc, LS, LOC, lang, httpMsg } from "./util.js";
 import { icon } from "./icons.js";
 import { md } from "./md.js";
 import { aiOn, me, onChange } from "./me.js";
@@ -181,16 +181,16 @@ const toolRow = (m) => {
 };
 const AV = () => `<span class="av" aria-hidden="true">${icon("spark", 14)}</span>`;
 function bubble(m, i, last) {
-  if (m.role === "user") return `<div class="m u">${esc(m.content)}</div>`;
+  if (m.role === "user") return `<div class="m u" data-no-i18n>${esc(m.content)}</div>`;
   const foot = !m.err && m.model !== undefined ? `<div class="mf"><span class="ok-chk">${icon("check", 13)} Con datos reales</span><span class="mf-r"><small>${esc(shortModel(m.model))}</small>
     <button type="button" class="copy" data-copy="${i}" aria-label="Copiar respuesta" title="Copiar">${icon("link", 13)} Copiar</button>${last ? `<button type="button" class="copy" data-regen="1" aria-label="Volver a generar" title="Volver a generar">${icon("refresh", 13)} Regenerar</button>` : ""}</span></div>` : "";
-  return `<div class="m a${m.err ? " err" : ""}">${AV()}<div class="mb">${m.err ? `<p>${esc(m.content)}</p>` : md(m.content)}${(m.cards || []).map((c, k) => dataCard(c, i, k)).join("")}${toolRow(m)}${foot}</div></div>`;
+  return `<div class="m a${m.err ? " err" : ""}">${AV()}<div class="mb">${m.err ? `<p>${esc(m.content)}</p>` : `<div class="mdx" data-no-i18n>${md(m.content)}</div>`}${(m.cards || []).map((c, k) => dataCard(c, i, k)).join("")}${toolRow(m)}${foot}</div></div>`;
 }
 function drawMsgs() {
   const box = $("#chat-msgs", el); if (!box) return;
   const list = msgs(), hello = new Date().getHours() < 6 ? "Buenas noches" : new Date().getHours() < 13 ? "Buenos días" : new Date().getHours() < 21 ? "Buenas tardes" : "Buenas noches";
   box.innerHTML = list.length ? list.map((m, i) => bubble(m, i, i === list.length - 1 && m.role === "assistant")).join("")
-    : `<div class="hello"><p class="sub">${new Date().toLocaleDateString("es", { weekday: "long", day: "numeric", month: "long" })}</p><h3>${hello}.<br><span>¿Qué quieres saber?</span></h3>
+    : `<div class="hello"><p class="sub">${new Date().toLocaleDateString(LOC, { weekday: "long", day: "numeric", month: "long" })}</p><h3>${hello}.<br><span>¿Qué quieres saber?</span></h3>
       <div class="hintcards">${HINTS.map(([t, s, ic]) => `<button type="button" data-q="${esc(t)}"><span class="ico">${icon(ic, 19)}</span><span><b>${esc(t)}</b><small>${esc(s)}</small></span></button>`).join("")}</div></div>`;
   const hints = $("#chat-hints", el);
   hints.innerHTML = list.length && list.at(-1).role === "assistant" && !list.at(-1).err ? sugFor(where()).slice(0, 3).map((s) => `<button type="button">${esc(s)}</button>`).join("") : "";
@@ -226,21 +226,22 @@ async function loadSources() {
     const row = (n, t) => `<div class="src"><span>${esc(n)}</span><span class="num small">${esc(t || "")}</span></div>`;
     box.innerHTML = `<h2>Lo que he usado</h2><p class="small">Datos reales, no memoria del modelo · ${esc(pl.name || "")}</p>
       <div class="lbl" style="margin:18px 0 8px">Modelos</div><div class="rc">${mo.slice(0, 4).map((m) => row(MODELS[m] || m)).join("")}${mo.length > 4 ? row(`+ ${mo.length - 4} modelos más`) : ""}${mo.length ? "" : row("Sin datos")}</div>
-      <div class="lbl" style="margin:18px 0 8px">Observaciones</div><div class="rc">${st.slice(0, 3).map((s) => row(`${s.nombre || s.id} · ${s.fuente || "APRS"}`, s.hora ? new Date(s.hora).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" }) : "")).join("") || row("Sin estaciones cercanas")}</div>
+      <div class="lbl" style="margin:18px 0 8px">Observaciones</div><div class="rc">${st.slice(0, 3).map((s) => row(`${s.nombre || s.id} · ${s.fuente || "APRS"}`, s.hora ? new Date(s.hora).toLocaleTimeString(LOC, { hour: "2-digit", minute: "2-digit" }) : "")).join("") || row("Sin estaciones cercanas")}</div>
       <div class="lbl" style="margin:18px 0 8px">Avisos oficiales</div><div class="rc">${a?.disponible === false ? row("No consultados (sin clave de AEMET)") : av.length ? av.slice(0, 3).map((x) => `<div class="src"><span><span class="pill lv${x.nivel >= 3 ? 2 : 1}"><i></i>${esc(x.color || "aviso")}</span> ${esc(x.zona || "")}</span></div>`).join("") : row("Sin avisos vigentes")}</div>`;
   } catch { if (my === srcSeq && $("#chat-src", el)) box.innerHTML = '<h2>Lo que he usado</h2><p class="empty" style="margin-top:16px">No se pudieron cargar las fuentes ahora.</p>'; }
 }
 /** Pide la respuesta en flujo (SSE): va avisando de lo que consulta y termina con la respuesta completa. Si el flujo no está disponible, usa la llamada normal. */
 async function pedir(body, paso) {
   const login = (r) => r.status === 401 && r.headers.get("x-auth") === "login" && (location.href = "/api/auth/login?return_to=" + encodeURIComponent(location.pathname + location.hash));
-  const r = await fetch("/api/assistant/stream", { method: "POST", headers: json, body });
+  let r; try { r = await fetch("/api/assistant/stream", { method: "POST", headers: json, body }); }
+  catch { throw new Error(navigator.onLine === false ? "Sin conexión: el asistente necesita red. Inténtalo cuando vuelva." : "No se ha podido contactar con el servidor. Comprueba tu conexión."); }
   if (login(r)) return null;
   if (!r.ok || !r.body || !(r.headers.get("content-type") || "").includes("text/event-stream")) {
-    if (r.status !== 404 && r.status !== 405 && r.status !== 200) { const e = await r.json().catch(() => ({})); throw new Error(typeof e.detail === "string" ? e.detail : `Error ${r.status}`); }
+    if (r.status !== 404 && r.status !== 405 && r.status !== 200) { const e = await r.json().catch(() => ({})); throw new Error(typeof e.detail === "string" ? e.detail : httpMsg(r.status)); }
     const r2 = await fetch("/api/assistant", { method: "POST", headers: json, body });
     if (login(r2)) return null;
     const d = await r2.json().catch(() => ({}));
-    if (!r2.ok) throw new Error(typeof d.detail === "string" ? d.detail : `Error ${r2.status}`);
+    if (!r2.ok) throw new Error(typeof d.detail === "string" ? d.detail : httpMsg(r2.status));
     return d;
   }
   const rd = r.body.getReader(), dec = new TextDecoder(); let buf = "", fin = null;
@@ -270,7 +271,7 @@ async function ask(text) {
   const pl = place();
   try {
     const body = JSON.stringify({
-      messages: c.m.filter((m) => !m.err).slice(-14).map(({ role, content }) => ({ role, content })), lat: pl?.lat, lon: pl?.lon, name: pl?.name, section: ctx.section?.(), home: ctx.home?.() ? { lat: ctx.home().lat, lon: ctx.home().lon, name: ctx.home().name } : undefined });
+      messages: c.m.filter((m) => !m.err).slice(-14).map(({ role, content }) => ({ role, content })), lat: pl?.lat, lon: pl?.lon, name: pl?.name, section: ctx.section?.(), idioma: lang, home: ctx.home?.() ? { lat: ctx.home().lat, lon: ctx.home().lon, name: ctx.home().name } : undefined });
     const d = await pedir(body, (txt) => { const mb = wait.querySelector(".mb"); if (mb) mb.innerHTML = `<span class="typing" aria-label="Pensando"><i></i><i></i><i></i></span><span class="stp" aria-live="polite">${esc(txt)}</span>`; });
     if (!d) return;
     c.m.push({ role: "assistant", content: d.answer, model: d.model, tools: d.herramientas || [], places: d.lugares || [], cards: d.tarjetas || [] });

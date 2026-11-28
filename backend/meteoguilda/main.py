@@ -555,6 +555,7 @@ class ChatReq(BaseModel):
     name: str | None = Field(None, max_length=80)
     section: str | None = Field(None, max_length=20)
     home: account.HomeIn | None = None          # «Mi ubicación» (si no llega, se usa la guardada en los ajustes)
+    idioma: Literal["es", "en"] | None = None   # idioma de la interfaz: en «en», el asistente responde en inglés
 
 
 @app.post("/api/assistant")
@@ -611,6 +612,8 @@ async def _asistente(request: Request, req: ChatReq, aviso=None) -> dict:
     home = req.home.model_dump() if req.home else s.get("home")
     sub_usuario = account.current(request)["sub"]
     system += memoria.contexto(sub_usuario)               # preferencias que la persona pidió recordar (opt-in; vacío si la memoria está apagada)
+    if req.idioma == "en":
+        system += "\nLa persona usa la interfaz en inglés: responde siempre en inglés (salvo que te escriba en otro idioma)."
     ctx_datos: dict[str, dict] = {}       # datos ya cargados del lugar que se mira y de «Mi ubicación» (para la tarjeta)
 
     async def block(title: str, lat: float, lon: float) -> str:

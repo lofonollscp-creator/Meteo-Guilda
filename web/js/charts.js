@@ -1,3 +1,4 @@
+import { LOC } from "./util.js";
 // Gráficos SVG propios (sin dependencias): bandas, barras, viento con flechas, áreas, líneas, meteograma y perfil.
 const NS = "http://www.w3.org/2000/svg";
 const M = { l: 36, r: 10, t: 12, b: 36 };
@@ -207,7 +208,7 @@ export function renderStrip(host, items, rows, axis) {
     const at = (e) => { const r = svg.getBoundingClientRect(), px = ((e.clientX - r.left) / r.width) * W; return Math.floor((px - lw) / cw); };
     const show = (e) => {
       const i = at(e); if (i < 0 || i >= n) return;
-      const d = new Date(items[i].time), when = `${d.toLocaleDateString("es", { weekday: "short", day: "numeric" }).replace(".", "")} ${String(d.getHours()).padStart(2, "0")}h`;
+      const d = new Date(items[i].time), when = `${d.toLocaleDateString(LOC, { weekday: "short", day: "numeric" }).replace(".", "")} ${String(d.getHours()).padStart(2, "0")}h`;
       const vals = rows.map((r) => { const v = r.val(i); return v == null ? "" : `${r.label.replace(/ ?(°C|mm|%)$/, "")} <b>${r.text(v) || "0"}</b>`; }).filter(Boolean).join(" · ");
       mark.setAttribute("x", lw + i * cw); mark.setAttribute("opacity", 0.18);
       showBubble(bubble, wrap, svg, W, lw + i * cw + cw / 2, `${when} · ${vals}`);
@@ -289,7 +290,7 @@ export function renderProfile(host, route, onCursor) {
       cur.setAttribute("x1", x(p.d_km)); cur.setAttribute("x2", x(p.d_km)); cur.style.opacity = 0.35;
       dot.setAttribute("cx", x(p.d_km)); dot.setAttribute("cy", y(p.ele)); dot.style.opacity = 1;
       const s = S.reduce((b, q) => (Math.abs(q.d_km - d) < Math.abs(b.d_km - d) ? q : b));
-      readout.innerHTML = `<b>${p.d_km.toFixed(1)} km</b> · ${p.ele} m · ${s.t ? new Date(s.t).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" }) : ""}`;
+      readout.innerHTML = `<b>${p.d_km.toFixed(1)} km</b> · ${p.ele} m · ${s.t ? new Date(s.t).toLocaleTimeString(LOC, { hour: "2-digit", minute: "2-digit" }) : ""}`;
       onCursor?.(p.d_km);
     };
     const leave = () => { cur.style.opacity = dot.style.opacity = 0; readout.innerHTML = sub; onCursor?.(null); };

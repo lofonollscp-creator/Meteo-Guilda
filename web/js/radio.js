@@ -1,4 +1,4 @@
-import { $, $$, api, esc, nf, nf1, t0, LS, debounce, toLocator, fromLocator, distKm, bearing, compass, wd, hh } from "./util.js";
+import { $, $$, api, esc, nf, nf1, t0, LS, debounce, toLocator, fromLocator, distKm, bearing, compass, wd, hh, LOC } from "./util.js";
 import { renderCharts, renderStrip, sparkline } from "./charts.js";
 import { icon } from "./icons.js";
 import { pushSettings } from "./sync.js";
@@ -100,9 +100,9 @@ async function resumen() {
     tmo(api(`/api/satellites/passes?lat=${at.lat}&lon=${at.lon}&hours=24&min_el=15`)).catch(() => null), api(`/api/repeaters/near?lat=${at.lat}&lon=${at.lon}&km=70&limit=4`).catch(() => []),
     api(`/api/portable?lat=${at.lat}&lon=${at.lon}`).catch(() => null), qsl.quickStats().catch(() => null), api(`/api/radio/ventanas?lat=${at.lat}&lon=${at.lon}`).catch(() => null)]);
   if (my !== req || !$("#rg")) return;
-  const w = prop?.peor, time = (iso) => new Date(iso).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" });
+  const w = prop?.peor, time = (iso) => new Date(iso).toLocaleTimeString(LOC, { hour: "2-digit", minute: "2-digit" });
   const next = sats?.pasos?.[0], win = port?.mejores_ventanas?.[0], T = (ven?.tramos || []).slice(0, 16);
-  const dayH = (iso) => { const d = new Date(iso), td = new Date().toDateString() === d.toDateString(); return `${td ? "" : d.toLocaleDateString("es", { weekday: "short" }).replace(".", "") + " "}${String(d.getHours()).padStart(2, "0")} h`; };
+  const dayH = (iso) => { const d = new Date(iso), td = new Date().toDateString() === d.toDateString(); return `${td ? "" : d.toLocaleDateString(LOC, { weekday: "short" }).replace(".", "") + " "}${String(d.getHours()).padStart(2, "0")} h`; };
   // titular: el mejor tramo de HF, la tropo y el próximo pase (todo de la API; nada inventado)
   const best = T.reduce((m, x) => (x.hf?.nota > (m?.hf?.nota ?? -1) ? x : m), null), bits = [];
   if (best) bits.push(`Mejor rato para HF: ${dayH(best.desde)}–${dayH(best.hasta).replace(/^\D+ /, "")}, con ${best.hf.bandas.slice(0, 3).join(", ")} (${best.hf.motivo.charAt(0).toLowerCase() + best.hf.motivo.slice(1)})`);
@@ -293,7 +293,7 @@ async function propagacion() {
     const S = p.serie, w = p.peor;
     $("#prop").innerHTML = `<div class="grid2">
       <div class="card"><h3>${icon("wave", 16)} Troposférica · VHF/UHF/microondas</h3><div class="big" style="color:${w ? CAT[w.cat] : "inherit"}">${w ? esc(w.cat) : "–"}</div>
-        <p class="empty" style="margin-top:8px">${w ? `Peor momento previsto: <b>${new Date(w.time).toLocaleString("es", { weekday: "short", hour: "2-digit", minute: "2-digit" })}</b> (${w.gradient} N/km). ` : ""}Gradiente de refractividad entre superficie y ${S[0]?.level_hpa ?? 850} hPa.</p></div>
+        <p class="empty" style="margin-top:8px">${w ? `Peor momento previsto: <b>${new Date(w.time).toLocaleString(LOC, { weekday: "short", hour: "2-digit", minute: "2-digit" })}</b> (${w.gradient} N/km). ` : ""}Gradiente de refractividad entre superficie y ${S[0]?.level_hpa ?? 850} hPa.</p></div>
       <div class="card"><h3>${icon("sun", 16)} HF · actividad solar</h3>${s && (s.kp != null || s.sfi != null) ? `<div class="kv"><span>Índice Kp</span><span>${s.kp ?? "–"}</span></div><div class="kv"><span>Flujo solar (SFI)</span><span>${s.sfi ?? "–"}</span></div>${(s.resumen || []).map((t) => `<p class="empty" style="margin-top:8px">${esc(t)}</p>`).join("")}` : '<p class="empty">Datos de NOAA SWPC no disponibles ahora.</p>'}</div>
       <div class="card"><h3>${icon("globe", 16)} Ubicación</h3><div class="kv"><span>Locator</span><span>${esc(p.locator)}</span></div><div class="kv"><span>Coordenadas</span><span>${at.lat.toFixed(3)}, ${at.lon.toFixed(3)}</span></div></div></div>
     <section class="sec"><div class="label">Gradiente de refractividad, 72 h <em>más negativo = más alcance</em></div><div class="strip" id="tstrip"></div><div id="tchart"></div>
@@ -302,7 +302,7 @@ async function propagacion() {
     const ax = (it) => it.map((x, i) => ({ i, label: x.time.slice(11, 13) + "h", major: false })).filter((a) => a.i % 6 === 0);
     renderStrip($("#tstrip"), S, [{ label: "Tropo", val: (i) => S[i].gradient, color: (v) => (v <= -157 ? CAT.conducto : v <= -79 ? CAT["super-refracción"] : v > 0 ? CAT["sub-refracción"] : CAT.normal), text: () => "" }], ax);
     renderCharts($("#tchart"), S, [{ title: "Gradiente N/km", sub: "", draw: "line", H: 160, range: (it) => [Math.min(-175, ...it.map((x) => x.gradient)) - 10, Math.max(20, ...it.map((x) => x.gradient)) + 10], mean: (i) => S[i].gradient,
-      refs: [{ v: -79, label: "super-refracción" }, { v: -157, label: "conducto" }], tip: (i) => `${new Date(S[i].time).toLocaleString("es", { weekday: "short", hour: "2-digit" })} · <b>${S[i].gradient} N/km</b> · ${S[i].cat}` }], ax);
+      refs: [{ v: -79, label: "super-refracción" }, { v: -157, label: "conducto" }], tip: (i) => `${new Date(S[i].time).toLocaleString(LOC, { weekday: "short", hour: "2-digit" })} · <b>${S[i].gradient} N/km</b> · ${S[i].cat}` }], ax);
   } catch (e) { $("#prop").innerHTML = `<div class="err"><strong>No se pudo calcular</strong><p class="empty">${esc(e.message)}</p></div>`; }
 }
 
@@ -333,13 +333,13 @@ async function satelites() {
   try {
     const d = await api(`/api/satellites/passes?lat=${at.lat}&lon=${at.lon}&hours=36&min_el=${satelites.el || 10}`);
     if (my !== req) return;
-    const t = (iso) => new Date(iso).toLocaleString("es", { weekday: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+    const t = (iso) => new Date(iso).toLocaleString(LOC, { weekday: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
     $("#sats").innerHTML = `<div class="card" id="sdet" style="margin-bottom:16px" hidden></div><div class="grid2" id="sp">${d.pasos.slice(0, 14).map((p, i) => `<button class="card pass" data-i="${i}" type="button"><div class="row between"><b>${esc(p.satelite)}</b><span class="pill ${p.max_el >= 45 ? "lv0" : "lv1"}"><i></i>${p.max_el}°</span></div>
       <div class="num" style="font-size:18px;margin:6px 0">${t(p.aos)}</div><div class="meta">${Math.round(p.duracion_s / 60)} min · sale por ${compass(p.aos_az)} · entra por ${compass(p.los_az)}</div></button>`).join("") || '<p class="empty">No hay pasos con esa elevación en 36 h.</p>'}</div>
     <section class="sec"><div class="label">Satélites seguidos</div><p class="empty">${d.satelites.map((s) => esc(s.nombre)).join(" · ")}</p>
       <p class="empty" style="margin-top:10px"><b>ISS:</b> APRS en ${esc(d.iss.aprs)}; voz: ${esc(d.iss.voz)}. ${esc(d.nota)}</p></section>`;
     const show1 = (i) => { const p = d.pasos[i], box = $("#sdet"); box.hidden = false;
-      box.innerHTML = `<div class="row between" style="align-items:flex-start"><div><h3 style="margin:0">${esc(p.satelite)}</h3><p class="empty">${t(p.aos)} → ${new Date(p.los).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" })} (hora de tu dispositivo)</p></div>
+      box.innerHTML = `<div class="row between" style="align-items:flex-start"><div><h3 style="margin:0">${esc(p.satelite)}</h3><p class="empty">${t(p.aos)} → ${new Date(p.los).toLocaleTimeString(LOC, { hour: "2-digit", minute: "2-digit" })} (hora de tu dispositivo)</p></div>
         <span class="row" style="gap:6px;flex-wrap:nowrap"><button class="btn ghost sm" id="alarm" type="button" aria-pressed="${alarms.has(p.aos)}">${icon("bell", 14)} ${alarms.has(p.aos) ? "Aviso activado" : "Avisarme 5 min antes"}</button><button class="btn ghost sm" id="ics" type="button">${icon("download", 14)} Añadir al calendario</button></span></div><div class="grid2"><div class="skyplot">${skyplot(p)}</div><div>
         <div class="kv"><span>Aparece</span><span>${compass(p.aos_az)} (${p.aos_az}°)</span></div><div class="kv"><span>Máxima elevación</span><span>${p.max_el}° al ${compass(p.max_el_az)}</span></div><div class="kv"><span>Desaparece</span><span>${compass(p.los_az)} (${p.los_az}°)</span></div>
         <div class="kv"><span>Distancia mínima</span><span>${nf.format(p.distancia_min_km)} km</span></div><div class="kv"><span>Duración</span><span>${Math.floor(p.duracion_s / 60)}:${pad2(p.duracion_s % 60)}</span></div></div></div>`;
@@ -378,11 +378,11 @@ async function portatil() {
   try {
     const d = await api(`/api/portable?lat=${at.lat}&lon=${at.lon}`);
     if (my !== req) return;
-    const H = d.horas, tm = (iso) => new Date(iso).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" });
+    const H = d.horas, tm = (iso) => new Date(iso).toLocaleTimeString(LOC, { hour: "2-digit", minute: "2-digit" });
     const col = ["#2c8a5a", "#e2a548", "#c0392b"];
     $("#pt").innerHTML = `${d.horas_con_tormenta.length ? `<div class="warn-note" style="margin-top:0">${icon("bolt", 18)}<span><b>Riesgo de tormenta</b> a las ${[...new Set(d.horas_con_tormenta.map((t) => tm(t)))].slice(0, 6).join(", ")}. Desconecta antenas y no operes al aire libre con tormenta cerca.</span></div>` : ""}
       <div class="kv" style="margin:10px 0"><span>Ubicación</span><span>${esc(d.ubicacion.locator)} · ${nf.format(d.ubicacion.altitud_m ?? 0)} m</span></div>
-      <section class="sec" style="margin-top:12px"><div class="label">Mejores ventanas</div>${d.mejores_ventanas.length ? `<div class="windows">${d.mejores_ventanas.map((w) => `<div class="win"><span class="pill lv0"><i></i>${w.horas} h limpias</span><b>${new Date(w.desde).toLocaleString("es", { weekday: "short", hour: "2-digit", minute: "2-digit" })} – ${tm(w.hasta)}</b><small>Sin rachas peligrosas, lluvia ni tormentas.</small></div>`).join("")}</div>` : '<p class="empty">No hay tramos de 2 h o más sin incidencias en las próximas 48 h.</p>'}</section>
+      <section class="sec" style="margin-top:12px"><div class="label">Mejores ventanas</div>${d.mejores_ventanas.length ? `<div class="windows">${d.mejores_ventanas.map((w) => `<div class="win"><span class="pill lv0"><i></i>${w.horas} h limpias</span><b>${new Date(w.desde).toLocaleString(LOC, { weekday: "short", hour: "2-digit", minute: "2-digit" })} – ${tm(w.hasta)}</b><small>Sin rachas peligrosas, lluvia ni tormentas.</small></div>`).join("")}</div>` : '<p class="empty">No hay tramos de 2 h o más sin incidencias en las próximas 48 h.</p>'}</section>
       <section class="sec"><div class="label">Próximas 48 h <em>verde = bien, ámbar = precaución, rojo = no</em></div><div class="strip" id="pstrip"></div>
         <div class="legend" style="margin-top:8px"><span>${icon("wind", 13)} racha km/h</span><span>${icon("drop", 13)} lluvia mm/h</span></div></section>
       <section class="sec"><div class="label">Antes de montar</div><ul class="chk"><li>Tirantes y piquetas según el viento previsto; baja el mástil si hay rachas fuertes.</li><li>Pon una buena toma de tierra y usa cable con menos de 5 m expuesto a la tormenta.</li><li>Avisa a alguien de tu ruta y de la hora de vuelta; el móvil puede no tener cobertura.</li><li>Comprueba la hora del ocaso: volver de noche suma riesgo.</li></ul></section>
@@ -412,7 +412,7 @@ async function ventanas() {
     const [d, mias] = await Promise.all([api(`/api/radio/ventanas?lat=${at.lat}&lon=${at.lon}&modo=${modo}`), qsl.bandasHabituales().catch(() => [])]);
     if (my !== req) return;
     const mio = new Set(mias.map((x) => x.k)), esMia = (b) => mio.has(String(b).toLowerCase().replace(/\s/g, ""));          // tus bandas van primero y con estrella
-    const T = d.tramos, hm = (iso) => new Date(iso).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" }), dia = (iso) => new Date(iso).toLocaleDateString("es", { weekday: "short", day: "numeric" }).replace(".", "");
+    const T = d.tramos, hm = (iso) => new Date(iso).toLocaleTimeString(LOC, { hour: "2-digit", minute: "2-digit" }), dia = (iso) => new Date(iso).toLocaleDateString(LOC, { weekday: "short", day: "numeric" }).replace(".", "");
     const cuando = (iso) => `${dia(iso)} ${hm(iso)}–${hm(new Date(+new Date(iso) + 3 * 3600e3))}`;
     const nombre = { hf: "HF", tropo: "Tropo VHF/UHF", sat: "Satélites", general: "Mejor momento" };
     const ok = (t) => modo !== "portatil" || t.campo.nivel < 2;                       // en portátil, un tramo con tiempo rojo no se recomienda
@@ -481,6 +481,6 @@ function herramientas() {
   $("#p-in").addEventListener("input", (e) => { $("#p-out").innerHTML = [...e.target.value.toUpperCase()].filter((c) => ICAO[c]).map((c) => `<b>${c}</b> ${ICAO[c]}`).join(" · "); });
   const qq = () => { const t = $("#q-in").value.toLowerCase(); $("#q-out").innerHTML = Q.filter(([c, d]) => !t || c.toLowerCase().includes(t) || d.toLowerCase().includes(t)).map(([c, d]) => `<div><b>${c}</b><br>${esc(d)}</div>`).join(""); };
   $("#q-in").addEventListener("input", qq); qq();
-  $("#w-in").addEventListener("input", (e) => { const w = +e.target.value; $("#w-out").innerHTML = w > 0 ? `<b class="num">${(10 * Math.log10(w * 1000)).toFixed(1)} dBm</b> · ${(w * 1000).toLocaleString("es")} mW` : ""; });
+  $("#w-in").addEventListener("input", (e) => { const w = +e.target.value; $("#w-out").innerHTML = w > 0 ? `<b class="num">${(10 * Math.log10(w * 1000)).toFixed(1)} dBm</b> · ${(w * 1000).toLocaleString(LOC)} mW` : ""; });
   if (q?.lat != null) ctx.marker(q.lon, q.lat, { label: qthName(q), cls: "fav" });
 }

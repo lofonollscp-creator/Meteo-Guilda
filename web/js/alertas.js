@@ -1,6 +1,6 @@
 // Alertas de radio y salidas (Ajustes → Avisos): tropo VHF/UHF, HF, pasos de satélite y tiempo en el QTH o en una ruta guardada.
 // Son de la persona (llegan a todos sus dispositivos con notificaciones) y tienen tope diario y horario de silencio. Ver backend/meteoguilda/alertas.py.
-import { $, $$, api, esc } from "./util.js";
+import { $, $$, api, esc, LOC } from "./util.js";
 import { getQth, label as qthLabel } from "./qth.js";
 
 const json = { "content-type": "application/json" };
@@ -65,7 +65,7 @@ export async function view(box) {
       <div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end"><div class="field" style="margin:0;width:110px"><label for="al-max">Máximo al día</label><input id="al-max" type="number" min="1" max="30" value="${P.max_dia}"></div>
         ${hsel("al-sd", P.silencio_desde, "Silencio desde")}${hsel("al-sh", P.silencio_hasta, "hasta")}<button class="btn ghost sm" type="button" id="al-prefs">Guardar límites</button></div>
       <p class="note">Hoy llevas ${d.enviadas_hoy} de ${P.max_dia}. Durante el silencio no se manda nada (hora de ${esc(P.zona)}); si sigue vigente, llega al terminar.</p></div>
-    ${d.ultimos_envios.length ? `<details class="field"><summary class="note">Últimas enviadas</summary><ul class="note">${d.ultimos_envios.slice(0, 8).map((e) => `<li>${esc(new Date(e.cuando).toLocaleString("es", { weekday: "short", hour: "2-digit", minute: "2-digit" }))} · ${esc(e.titulo)}</li>`).join("")}</ul></details>` : ""}
+    ${d.ultimos_envios.length ? `<details class="field"><summary class="note">Últimas enviadas</summary><ul class="note">${d.ultimos_envios.slice(0, 8).map((e) => `<li>${esc(new Date(e.cuando).toLocaleString(LOC, { weekday: "short", hour: "2-digit", minute: "2-digit" }))} · ${esc(e.titulo)}</li>`).join("")}</ul></details>` : ""}
     <p class="note" id="al-res" role="status"></p>`;
   const recarga = () => view(box);
   $("#al-tipo", box)?.addEventListener("change", (e) => { box.dataset.tipo = e.target.value; tipo = e.target.value; $("#al-campos", box).innerHTML = campos(tipo, rutas, q); });

@@ -1,4 +1,4 @@
-import { $, $$, api, esc, nf, nf1, t0, LS, debounce, compass, wd, hh, slug, distKm } from "./util.js";
+import { $, $$, api, esc, nf, nf1, t0, LS, debounce, compass, wd, hh, slug, distKm, LOC } from "./util.js";
 import { renderCharts, renderStrip, renderModels, MODEL_COLORS, sparkline, ramp, SCALES, renderRose, moonSvg, sunArc } from "./charts.js";
 import { icon } from "./icons.js";
 import { pushSettings } from "./sync.js";
@@ -19,7 +19,7 @@ const MODEL_NAMES = { ecmwf_ifs025: "ECMWF IFS", ecmwf_aifs025_single: "ECMWF AI
 const SORTS = [["manual", "Mi orden"], ["az", "A–Z"], ["temp", "Más cálido"], ["cerca", "Más cerca"]];
 let favSort = LS.get("mg-favsort", "manual"), favEdit = false;
 const favRank = (a, b) => {
-  if (favSort === "az") return a.name.localeCompare(b.name, "es");
+  if (favSort === "az") return a.name.localeCompare(b.name, LOC);
   if (favSort === "temp") return (snaps[b.key]?.temp_c ?? -999) - (snaps[a.key]?.temp_c ?? -999);
   const q = getQth();
   if (favSort === "cerca" && q?.lat != null) return distKm(q, a) - distKm(q, b);
@@ -252,7 +252,7 @@ const skeleton = () => `<div class="skeleton" style="width:40%;height:36px;margi
   ${[92, 84, 70].map((w) => `<div class="skeleton" style="width:${w}%;height:14px;margin:12px 0"></div>`).join("")}`;
 const confBars = (c) => `<span class="conf" aria-hidden="true">${[1, 2, 3].map((i) => `<i class="${i <= ({ baja: 1, media: 2, alta: 3 }[c] || 1) ? "on" : ""}"></i>`).join("")}</span>`;
 const list = (title, a, cls = "", none = "") => `<div class="${cls}"><h3>${title}</h3>${a?.length ? `<ul>${a.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : `<p class="none">${none}</p>`}</div>`;
-const fmtTime = (ts) => new Date(ts * 1000).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" });
+const fmtTime = (ts) => new Date(ts * 1000).toLocaleTimeString(LOC, { hour: "2-digit", minute: "2-digit" });
 const avg = (a) => a.reduce((x, y) => x + y, 0) / (a.length || 1);
 const mx = (a) => Math.max(...a.filter((x) => x != null), 0);
 
@@ -367,7 +367,7 @@ function render(d) {
     ${c.contraste ? `<div class="contr ${esc(c.contraste.acuerdo)}"><span class="dot"></span><div><b>${c.contraste.acuerdo === "alto" ? "Las estaciones coinciden con los modelos" : c.contraste.acuerdo === "medio" ? "Ligera desviación entre estaciones y modelos" : "Las estaciones discrepan de los modelos"}</b>
       <small>${[c.contraste.temp && `Temperatura: ${c.contraste.temp.obs}° medidos · ${c.contraste.temp.modelo}° previstos`, c.contraste.viento && `viento: ${c.contraste.viento.obs} · ${c.contraste.viento.modelo} km/h`].filter(Boolean).join(" · ")} · ${c.contraste.estaciones} ${c.contraste.estaciones === 1 ? "estación" : "estaciones"} a ≤ 30 km. ${esc(c.contraste.nota)}</small></div></div>` : ""}
     ${c.estaciones_cercanas?.length ? `<div class="tablewrap"><table><thead><tr><th>Estación</th><th>Fuente</th><th>Dist.</th><th>°C</th><th>Viento</th><th>Racha</th><th>HR</th><th>hPa</th><th>Lluvia 1 h</th></tr></thead><tbody>
-      ${c.estaciones_cercanas.map((s) => `<tr><td>${esc(s.nombre || s.id)}${s.hora ? `<br><small class="num">${esc(new Date(s.hora).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" }))}</small>` : ""}</td><td>${esc(s.fuente || "APRS")}</td><td class="num">${s.dist_km} km</td><td class="num">${s.temp_c != null ? nf1.format(s.temp_c) : "–"}</td><td class="num">${s.viento_kmh ?? "–"}</td><td class="num">${s.racha_kmh ?? "–"}</td><td class="num">${s.humedad_pct != null ? s.humedad_pct + "%" : "–"}</td><td class="num">${s.presion_hpa != null ? nf1.format(s.presion_hpa) : "–"}</td><td class="num">${s.lluvia_1h_mm != null ? nf1.format(s.lluvia_1h_mm) + " mm" : "–"}</td></tr>`).join("")}</tbody></table></div>`
+      ${c.estaciones_cercanas.map((s) => `<tr><td>${esc(s.nombre || s.id)}${s.hora ? `<br><small class="num">${esc(new Date(s.hora).toLocaleTimeString(LOC, { hour: "2-digit", minute: "2-digit" }))}</small>` : ""}</td><td>${esc(s.fuente || "APRS")}</td><td class="num">${s.dist_km} km</td><td class="num">${s.temp_c != null ? nf1.format(s.temp_c) : "–"}</td><td class="num">${s.viento_kmh ?? "–"}</td><td class="num">${s.racha_kmh ?? "–"}</td><td class="num">${s.humedad_pct != null ? s.humedad_pct + "%" : "–"}</td><td class="num">${s.presion_hpa != null ? nf1.format(s.presion_hpa) : "–"}</td><td class="num">${s.lluvia_1h_mm != null ? nf1.format(s.lluvia_1h_mm) + " mm" : "–"}</td></tr>`).join("")}</tbody></table></div>`
       : `<p class="empty">Ninguna estación (APRS, METAR o XEMA) con datos fiables en 40 km. El pronóstico se apoya solo en modelos numéricos.</p>`}</section>
 
   <section class="sec"><div class="label">Datos de origen</div>
@@ -401,7 +401,7 @@ function render(d) {
   renderRose($("#rose"), T);
   api(`/api/astro?lat=${la}&lon=${lo}`).then((a) => {
     const box = $("#skybox"); if (!box) return;
-    const sr = a.orto && new Date(a.orto), ss = a.ocaso && new Date(a.ocaso), t = (x) => (x ? new Date(x).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" }) : "–");
+    const sr = a.orto && new Date(a.orto), ss = a.ocaso && new Date(a.ocaso), t = (x) => (x ? new Date(x).toLocaleTimeString(LOC, { hour: "2-digit", minute: "2-digit" }) : "–");
     box.innerHTML = `<h3>${icon("sun", 16)} Sol y Luna</h3>${sr && ss ? sunArc(sr, ss) : ""}
       <div class="kv"><span>Orto / ocaso</span><span>${t(a.orto)} / ${t(a.ocaso)}</span></div><div class="kv"><span>Horas de luz</span><span>${a.horas_de_luz} h</span></div>
       <div class="kv"><span>Crepúsculo civil</span><span>${t(a.crepusculo_civil_inicio)} – ${t(a.crepusculo_civil_fin)}</span></div>
@@ -458,9 +458,9 @@ async function loadInsights(at, my) {
   const q = `lat=${at.lat}&lon=${at.lon}`, nm = at.name || places[0]?.name || "";
   const [av, act, sat, fc] = await Promise.all([api(`/api/avisos?${q}`).catch(() => null), api(`/api/activity?activity=senderismo&${q}`).catch(() => null), tmo(api(`/api/satellites/passes?${q}&hours=24&min_el=15`)).catch(() => null), api(`/api/forecast?${q}`).catch(() => null)]);
   if (my !== req || !$("#insights")) return;
-  const dia = (iso) => new Date(iso).toLocaleDateString("es", { weekday: "long" }), hm = (iso) => iso.slice(11, 16), rows = [];
+  const dia = (iso) => new Date(iso).toLocaleDateString(LOC, { weekday: "long" }), hm = (iso) => iso.slice(11, 16), rows = [];
   const a = av?.avisos?.[0];
-  if (a) rows.push({ ic: "warn", cls: `lv-${a.color}`, t: `Aviso ${a.color}: ${a.evento}`, s: `${a.zona}${a.hasta ? ` · hasta ${new Date(a.hasta).toLocaleString("es", { weekday: "short", hour: "2-digit", minute: "2-digit" })}` : ""}`, ask: `¿Qué implica el aviso ${a.color} de ${a.evento} en ${a.zona}?`, cta: "Preguntar" });
+  if (a) rows.push({ ic: "warn", cls: `lv-${a.color}`, t: `Aviso ${a.color}: ${a.evento}`, s: `${a.zona}${a.hasta ? ` · hasta ${new Date(a.hasta).toLocaleString(LOC, { weekday: "short", hour: "2-digit", minute: "2-digit" })}` : ""}`, ask: `¿Qué implica el aviso ${a.color} de ${a.evento} en ${a.zona}?`, cta: "Preguntar" });
   const k = fc?.datos?.contraste;                 // estaciones reales frente a modelos: solo se avisa si no encajan
   if (k && k.acuerdo !== "alto") {
     const bits = [k.temp && `${k.temp.obs}° medidos frente a ${k.temp.modelo}° de los modelos`, k.viento && `viento ${k.viento.obs} frente a ${k.viento.modelo} km/h`].filter(Boolean).join(" · ");
@@ -482,7 +482,7 @@ async function loadOficial(la, lo, my, dias) {
   let r; try { r = await api(`/api/oficial?lat=${la}&lon=${lo}`); } catch { return; }
   if (my !== req || !$("#oficial") || !r?.disponible || !r.dias?.length) return;
   const mod = new Map((dias || []).map((x) => [x.fecha, x]));
-  const dn = (f) => new Date(f + "T12:00").toLocaleDateString("es", { weekday: "short", day: "numeric" }).replace(".", "");
+  const dn = (f) => new Date(f + "T12:00").toLocaleDateString(LOC, { weekday: "short", day: "numeric" }).replace(".", "");
   const fila = (x) => { const m = mod.get(x.fecha), dif = m && x.tmax != null && m.temp_max_c != null ? Math.round(x.tmax - m.temp_max_c) : null;
     return `<tr><td>${esc(dn(x.fecha))}</td><td>${esc(x.cielo || "–")}</td><td class="num">${x.tmin != null ? Math.round(x.tmin) : "–"}°/${x.tmax != null ? Math.round(x.tmax) : "–"}°</td><td class="num">${m ? t0(m.temp_max_c) + "°" : "–"}${dif ? ` <small>(${dif > 0 ? "+" : ""}${dif})</small>` : ""}</td><td class="num">${x.lluvia_prob_pct != null ? Math.round(x.lluvia_prob_pct) + "%" : "–"}</td></tr>`; };
   box.hidden = false;
@@ -505,7 +505,7 @@ async function loadAvisos(la, lo, my) {
   const box = $("#avisos"); if (!box) return;
   let r; try { r = await api(`/api/avisos?lat=${la}&lon=${lo}`); } catch { return; }
   if (my !== req || !$("#avisos")) return;
-  const hm = (iso) => (iso ? new Date(iso).toLocaleString("es", { weekday: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }).replace(".", "") : "");
+  const hm = (iso) => (iso ? new Date(iso).toLocaleString(LOC, { weekday: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }).replace(".", "") : "");
   const links = r.enlaces.map((e) => `<a href="${esc(e.url)}" target="_blank" rel="noopener">${esc(e.nombre)}</a>`).join(" · ");
   box.innerHTML = r.avisos.map((a) => `<div class="aviso aviso-${esc(a.color)}" role="alert"><span class="aviso-dot" aria-hidden="true"></span><div><b>${esc(a.evento)}</b> <span class="aviso-zona">${esc(a.zona)}</span>
       <p>${a.desde ? `Desde ${esc(hm(a.desde))}` : ""}${a.hasta ? ` hasta ${esc(hm(a.hasta))}` : ""}${a.descripcion ? ` · ${esc(a.descripcion)}` : ""}</p>${a.instruccion ? `<p class="aviso-ins">${esc(a.instruccion)}</p>` : ""}</div></div>`).join("")
@@ -743,7 +743,7 @@ function drawCharts(all, mountain) {
 
 /* ---------- Inicio: resumen del día ---------- */
 const riskOf = (n) => (!n ? null : n.gust_kmh >= 70 ? [2, "Viento fuerte"] : n.gust_kmh >= 45 || n.rain_24h_mm >= 10 ? [1, "Precaución"] : [0, "Estable"]);
-const clock = (iso) => (iso ? new Date(iso).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" }) : "–");
+const clock = (iso) => (iso ? new Date(iso).toLocaleTimeString(LOC, { hour: "2-digit", minute: "2-digit" }) : "–");
 
 async function home(keepPane = false) {
   sel = null; req++; last = null; lastData = null;
@@ -753,7 +753,7 @@ async function home(keepPane = false) {
   const qth = LS.get("mg-qth", null), at = qth || { lat: places[0]?.lat ?? 42.7, lon: places[0]?.lon ?? 0.85 };
   const my = req;
   const q0h = getQth(), atName = q0h?.lat != null ? qthLabel(q0h) : places[0]?.name || "Garòs", atHref = q0h?.lat != null ? qthHash(q0h) : `#/forecast/${places[0]?.slug || "garos"}`;
-  ctx.top?.({ page: "Hoy · " + new Date().toLocaleDateString("es", { weekday: "long", day: "numeric", month: "long" }), place: atName });
+  ctx.top?.({ page: "Hoy · " + new Date().toLocaleDateString(LOC, { weekday: "long", day: "numeric", month: "long" }), place: atName });
   ctx.colb.innerHTML = `<div class="hoy">
     <section class="hoy-brief" id="hoy-brief" aria-label="Tu día"><div class="skeleton" style="width:30%;height:26px;margin-bottom:16px"></div><div class="skeleton" style="height:96px"></div></section>
     <section class="hoy-kpis" id="hoy-kpis" aria-label="Ahora">${Array.from({ length: 4 }, () => '<div class="kpi"><div class="skeleton" style="height:62px"></div></div>').join("")}</section>

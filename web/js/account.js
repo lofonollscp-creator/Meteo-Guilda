@@ -1,10 +1,11 @@
 // Ajustes de la cuenta: IA interna (activar, proveedor, modelo, clave propia), cuenta y sincronización/API.
-import { $, $$, api, esc, LS } from "./util.js";
+import { $, $$, api, esc, LS, LOC } from "./util.js";
 import { me, load, save, setKey, delKey, aiOn } from "./me.js";
 import { getQth, hasQth, label as qthLabel, locate, clearQth } from "./qth.js";
 import { infoPantalla } from "./pantalla.js";
 import * as push from "./push.js";
 import * as alertas from "./alertas.js";
+import { langChoice, setLang } from "./i18n.js";
 
 const json = { "content-type": "application/json" };
 let ctx, dlg, tab = "ia", syncView;
@@ -85,7 +86,9 @@ function bindIA(body) {
 function cuentaHTML() {
   const rec = LS.get("mg-recent", []);
   const q = getQth();
-  return `<p class="note">Has iniciado sesión con tu cuenta de Guilda Work${me.data ? ` como <b>${esc(me.data.email || "")}</b>` : ""}.</p>
+  return `<div class="field"><label for="ui-lang">Idioma · Language</label>
+      <select id="ui-lang" data-no-i18n><option value="" ${langChoice ? "" : "selected"}>Automático (navegador) · Automatic (browser)</option><option value="es" lang="es" ${langChoice === "es" ? "selected" : ""}>Español</option><option value="en" lang="en" ${langChoice === "en" ? "selected" : ""}>English</option></select></div>
+    <p class="note">Has iniciado sesión con tu cuenta de Guilda Work${me.data ? ` como <b>${esc(me.data.email || "")}</b>` : ""}.</p>
     <div class="field"><span class="lbl">Mi ubicación</span>
       <p class="note">${hasQth() ? `${esc(qthLabel(q))} · ${q.lat.toFixed(3)}°, ${q.lon.toFixed(3)}°${q.locator ? ` · ${esc(q.locator)}` : ""}` : "Sin ubicación."} La usan Previsión, Radio, el asistente y el MCP. Se guarda en este dispositivo y en tu cuenta (con precisión de unos 100 m).</p>
       <div class="row"><button class="btn ghost sm" type="button" id="loc-go">Usar la posición de este dispositivo</button><button class="btn ghost sm danger" type="button" id="loc-del" ${hasQth() ? "" : "disabled"}>Quitar mi ubicación</button></div></div>
@@ -100,6 +103,7 @@ function cuentaHTML() {
     <details class="field"><summary class="note">Diagnóstico de pantalla</summary><p class="note" id="diag">${esc(infoPantalla())} · versión ${esc(window.__mgv || "?")}</p></details>`;
 }
 function bindCuenta(body) {
+  $("#ui-lang", body)?.addEventListener("change", (e) => setLang(e.target.value || null));
   $("#rec-clear", body)?.addEventListener("click", () => { LS.set("mg-recent", []); document.dispatchEvent(new CustomEvent("mg:recent")); paint(); $("#acc-res").textContent = "Historial borrado."; });
   $("#loc-go", body)?.addEventListener("click", async () => { $("#acc-res").textContent = "Buscando tu posición…"; try { await locate(); paint(); $("#acc-res").textContent = "Ubicación actualizada."; } catch (e) { $("#acc-res").textContent = e.message; } });
   $("#loc-del", body)?.addEventListener("click", () => { clearQth(); paint(); $("#acc-res").textContent = "Ubicación quitada."; });
@@ -175,7 +179,7 @@ async function memoriaView(body) {
       ${por.length ? por.map(([l, xs]) => `<p class="note"><b>${esc(l)}</b></p><ul class="memlist">${xs.map((i) => `<li><span>${esc(i.texto)}</span><button type="button" class="btn ghost sm" data-del="${esc(i.id)}" aria-label="Borrar: ${esc(i.texto)}">Borrar</button></li>`).join("")}</ul>`).join("") : '<p class="note">Todavía no recuerda nada.</p>'}
       <div class="row"><input id="mem-txt" type="text" maxlength="${m.max_len}" placeholder="Añade una preferencia…" aria-label="Nueva preferencia"><select id="mem-cat" aria-label="Categoría">${Object.entries(m.categorias).map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join("")}</select><button class="btn sm" type="button" id="mem-add">Añadir</button></div>
       <div class="row"><button class="btn ghost sm danger" type="button" id="mem-clear" ${m.items.length ? "" : "disabled"}>Borrar todo lo recordado</button></div>
-      <p class="note">Consentimiento dado el ${esc(new Date(m.consentimiento).toLocaleDateString("es"))}. Las notas caducan a los ${m.retencion_dias / 365 === 1 ? "12 meses" : m.retencion_dias + " días"}.</p></div>` : ""}
+      <p class="note">Consentimiento dado el ${esc(new Date(m.consentimiento).toLocaleDateString(LOC))}. Las notas caducan a los ${m.retencion_dias / 365 === 1 ? "12 meses" : m.retencion_dias + " días"}.</p></div>` : ""}
     <p class="note" id="mem-res" role="status"></p>
     <div class="field"><span class="lbl">Tus datos</span><div class="row"><a class="btn ghost sm" href="/api/me/datos" download="mis-datos-guilda.json">Descargar todos mis datos (JSON)</a></div>
       <p class="note">Incluye ajustes, memoria y dispositivos de notificaciones; no incluye tus claves de API. Para borrarlo todo, usa «Borrar mis ajustes y claves» en la pestaña Cuenta.</p></div>
