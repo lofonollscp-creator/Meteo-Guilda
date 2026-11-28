@@ -1,0 +1,168 @@
+"""Mensajes de error que ve la persona (detail de los 4xx/5xx y avisos de la IA) traducidos al inglés.
+
+Se aplican en un manejador de excepciones de main.py cuando la interfaz está en inglés (`Accept-Language: en…` o `?idioma=en`,
+el mismo criterio que textos_en.idioma). Lo que no se conoce sale tal cual, en español: nunca se rompe una respuesta por traducir.
+"""
+from __future__ import annotations
+
+import re
+from typing import Callable
+
+EXACTO: dict[str, str] = {
+    # sesión y permisos
+    "Inicia sesión": "Please sign in",
+    "Petición de otro sitio rechazada": "Request from another site rejected",
+    "Servicio no disponible": "Service unavailable",
+    "Error interno del asistente": "Internal assistant error",
+    "No autorizado": "Not authorised",
+    "Falta la clave del cuaderno (Authorization: Bearer <clave>)": "Missing logbook key (Authorization: Bearer <key>)",
+    "La IA está desactivada en tus ajustes": "AI is turned off in your settings",
+    "Las credenciales de LoTW, eQSL y QRZ solo se guardan desde la web, con tu sesión":
+        "LoTW, eQSL and QRZ credentials can only be saved from the web app, while signed in",
+    # no encontrado
+    "Contacto no encontrado": "QSO not found",
+    "El enlace no existe o ha caducado (dura una hora): vuelve a pedir el fichero":
+        "The link does not exist or has expired (it lasts one hour): request the file again",
+    "Este dispositivo no tiene las notificaciones activadas": "Notifications are not enabled on this device",
+    "Lugar desconocido": "Unknown place",
+    "Lugar desconocido (usa el de un lugar principal o uno de tus lugares extra)": "Unknown place (use a main place or one of your extra places)",
+    "No existe esa alerta": "That alert does not exist",
+    "No existe esa ruta": "That route does not exist",
+    "No existe esa ruta guardada": "That saved route does not exist",
+    "No existe ese aviso": "That notification does not exist",
+    "Repetidor no encontrado": "Repeater not found",
+    # conflictos y límites
+    "Demasiados avisos pendientes": "Too many pending notifications",
+    "La memoria está desactivada: actívala en Ajustes → Privacidad y memoria": "Memory is turned off: enable it in Settings → Privacy and memory",
+    "Demasiadas comprobaciones; inténtalo más tarde": "Too many checks; try again later",
+    "Demasiadas consultas; inténtalo más tarde": "Too many requests; try again later",
+    # datos no válidos (422)
+    "bbox: sur,oeste,norte,este": "bbox: south,west,north,east",
+    "contenido_b64 no válido": "Invalid contenido_b64",
+    "Ese paso ya ha empezado o queda demasiado lejos": "That pass has already started or is too far ahead",
+    "Ese proveedor no usa clave propia": "That provider does not use your own key",
+    "Formato: lat,lon;lat,lon": "Format: lat,lon;lat,lon",
+    "Formato: lat,lon,nombre;lat,lon,nombre": "Format: lat,lon,name;lat,lon,name",
+    "Hora no válida": "Invalid time",
+    "Indica al menos 2 lugares": "Give at least 2 places",
+    "Indica al menos dos puntos o una ruta guardada": "Give at least two points or a saved route",
+    "Indica el principio y el final del silencio": "Give the start and end of the quiet hours",
+    "Indica el usuario y la contraseña": "Enter the username and password",
+    "Indica lat+lon o loc": "Give lat+lon or loc",
+    "Indica place o lat+lon": "Give place or lat+lon",
+    "La clave contiene espacios o comillas": "The key contains spaces or quotes",
+    "La clave del logbook de QRZ tiene la forma XXXX-XXXX-XXXX-XXXX (QRZ → Logbook → Settings)":
+        "The QRZ logbook key looks like XXXX-XXXX-XXXX-XXXX (QRZ → Logbook → Settings)",
+    "La nota es demasiado corta": "The note is too short",
+    "No guardo correos, teléfonos, enlaces ni números de documentos o cuentas":
+        "I don't store emails, phone numbers, links or ID/account numbers",
+    "No guardo datos de salud, creencias, ideología, origen, orientación sexual ni claves o documentos. Prueba con una preferencia de uso (actividades, lugares, unidades…).":
+        "I don't store health data, beliefs, ideology, origin, sexual orientation, keys or documents. Try a usage preference instead (activities, places, units…).",
+    "No se puede abrir el certificado .p12 (¿contraseña del certificado?)": "Cannot open the .p12 certificate (wrong certificate password?)",
+    "Para subir a LoTW indica la estación: indicativo, entidad DXCC, locator, zona CQ y zona ITU (como en TQSL)":
+        "To upload to LoTW, set up the station: callsign, DXCC entity, locator, CQ zone and ITU zone (as in TQSL)",
+    "Proveedor desconocido": "Unknown provider",
+    "Suscripción no válida": "Invalid subscription",
+    "Variable no válida": "Invalid variable",
+    "Zona horaria desconocida (p. ej. Europe/Madrid)": "Unknown time zone (e.g. Europe/Madrid)",
+    # ValueError de los módulos que llegan como 422/413
+    "El GPX no contiene una ruta o track válido": "The GPX file has no valid route or track",
+    "Modo no soportado (foot|car)": "Unsupported mode (foot|car)",
+    "Indica al menos origen y destino, o un GPX": "Give at least a start and an end, or a GPX file",
+    "La ruta es demasiado corta": "The route is too short",
+    "La travesía es demasiado corta": "The trip is too short",
+    "Ajustes demasiado grandes": "Settings too large",
+    "Indicativo no válido": "Invalid callsign",
+    "Fecha/hora no válida": "Invalid date/time",
+    "Locator no válido (p. ej. IN80 o IN80do)": "Invalid locator (e.g. IN80 or IN80do)",
+    "Locator inválido": "Invalid locator",
+    "ADIF demasiado grande (máx. 3 MB)": "ADIF file too large (max. 3 MB)",
+    # servicios externos (502/503)
+    "Fuente de calidad del aire no disponible": "Air quality source unavailable",
+    "Fuente de datos no disponible": "Data source unavailable",
+    "Fuente de modelos no disponible": "Weather model source unavailable",
+    "Fuente de oleaje no disponible": "Wave data source unavailable",
+    "La IA no ha respondido": "The AI did not respond",
+    "Base de datos no disponible": "Database unavailable",
+    "El servidor no puede guardar claves (falta MG_SECRET_KEY)": "The server cannot store keys (MG_SECRET_KEY is missing)",
+    "El servidor no puede guardar credenciales (falta MG_SECRET_KEY)": "The server cannot store credentials (MG_SECRET_KEY is missing)",
+    "El servidor no tiene IA configurada; añade tu propia clave en Ajustes": "The server has no AI configured; add your own key in Settings",
+    "Las alertas no están activas en este servidor": "Alerts are not enabled on this server",
+    "Las notificaciones no están configuradas en este servidor": "Notifications are not configured on this server",
+    "No hay datos orbitales (TLE) disponibles ahora": "No orbital data (TLE) available right now",
+    "Sin clave del servidor no se pueden firmar enlaces": "Links cannot be signed without the server key",
+    # IA: ai.friendly_error y ai.why_failed
+    "La clave de API no es válida o ha caducado": "The API key is invalid or has expired",
+    "Sin saldo en la cuenta del proveedor": "No credit left on the provider account",
+    "El proveedor ha rechazado la petición (permisos de la clave)": "The provider rejected the request (key permissions)",
+    "Ese modelo no existe en el proveedor": "That model does not exist at the provider",
+    "El proveedor limita el uso ahora mismo; prueba en unos minutos": "The provider is rate-limiting right now; try again in a few minutes",
+    "El proveedor tardó demasiado en responder": "The provider took too long to respond",
+    "No se pudo contactar con el proveedor": "Could not reach the provider",
+    "La IA no ha podido responder ahora.": "The AI could not answer right now.",
+    "Los modelos gratuitos están saturados ahora mismo (límite de uso de OpenRouter).": "The free models are overloaded right now (OpenRouter usage limit).",
+    "La IA respondió con cifras que no estaban en los datos y se descartó por seguridad.":
+        "The AI answered with figures that were not in the data, so it was discarded for safety.",
+    "Los modelos gratuitos no han devuelto una respuesta válida.": "The free models did not return a valid answer.",
+    "Falta el modelo": "Model missing",
+    "Respuesta vacía del modelo": "Empty answer from the model",
+}
+
+
+
+def _rec(s: str) -> str:
+    """Traduce una parte (p. ej. el motivo tras «:») si se conoce; si no, la deja."""
+    return traducir(s)
+
+
+PATRONES: list[tuple[re.Pattern, Callable[[re.Match], str]]] = [
+    (re.compile(r"^Máximo (\d+) alertas; borra alguna antes$"), lambda m: f"Maximum {m[1]} alerts; delete one first"),
+    (re.compile(r"^Máximo (\d+) dispositivos; desactiva alguno antes$"), lambda m: f"Maximum {m[1]} devices; turn one off first"),
+    (re.compile(r"^Máximo (\d+) avisos personalizados por dispositivo; borra alguno antes$"),
+     lambda m: f"Maximum {m[1]} custom notifications per device; delete one first"),
+    (re.compile(r"^Máximo (\d+) alertas de ruta \(cada una consulta varios puntos\)$"),
+     lambda m: f"Maximum {m[1]} route alerts (each one checks several points)"),
+    (re.compile(r"^Máximo (\d+) rutas guardadas; borra alguna antes$"), lambda m: f"Maximum {m[1]} saved routes; delete one first"),
+    (re.compile(r"^Máximo (\d+) contactos por cuaderno$"), lambda m: f"Maximum {m[1]} QSOs per logbook"),
+    (re.compile(r"^Máximo (\d+) caracteres$"), lambda m: f"Maximum {m[1]} characters"),
+    (re.compile(r"^Ya hay (\d+) notas; borra alguna para añadir otra$"), lambda m: f"There are already {m[1]} notes; delete one to add another"),
+    (re.compile(r"^(.+) no está conectado: añade tus credenciales en la web \(Radio → Cuaderno → Servicios\)$"),
+     lambda m: f"{m[1]} is not connected: add your credentials in the web app (Radio → Logbook → Services)"),
+    (re.compile(r"^(.+) no responde: (.*)$", re.S), lambda m: f"{m[1]} is not responding: {m[2]}"),
+    (re.compile(r"^El fichero pesa más de (\d+) MB$"), lambda m: f"The file is larger than {m[1]} MB"),
+    (re.compile(r"^El umbral de (.+) debe estar entre (\S+) y (\S+) ?(.*)$"),
+     lambda m: f"The {m[1]} threshold must be between {m[2]} and {m[3]}{(' ' + m[4]) if m[4] else ''}"),
+    (re.compile(r"^Parámetro «(.+)» no válido: (.*)$", re.S), lambda m: f"Invalid parameter «{m[1]}»: {m[2]}"),
+    (re.compile(r"^Has llegado al límite de (\d+) consultas al día con la IA del servidor\. Vuelve mañana o añade tu propia clave de IA en Ajustes\.$"),
+     lambda m: f"You have reached the limit of {m[1]} requests a day with the server AI. Come back tomorrow or add your own AI key in Settings."),
+    (re.compile(r"^Actividad desconocida\. Opciones: (.*)$"), lambda m: f"Unknown activity. Options: {m[1]}"),
+    (re.compile(r"^Ya se verifican (\d+) lugares extra en este servidor \(es el tope para no gastar la cuota de Open-Meteo\)$"),
+     lambda m: f"{m[1]} extra places are already verified on this server (the cap that protects the Open-Meteo quota)"),
+    (re.compile(r"^El proveedor respondió con el error (\d+)$"), lambda m: f"The provider answered with error {m[1]}"),
+    # con un motivo técnico detrás (el motivo se deja tal cual si no se conoce)
+    (re.compile(r"^La IA no ha respondido: (.*)$", re.S), lambda m: f"The AI did not respond: {_rec(m[1])}"),
+    (re.compile(r"^Fuente de modelos no disponible: (.*)$", re.S), lambda m: f"Weather model source unavailable: {m[1]}"),
+    (re.compile(r"^Buscador no disponible: (.*)$", re.S), lambda m: f"Place search unavailable: {m[1]}"),
+    (re.compile(r"^No se pudo calcular la ruta: (.*)$", re.S), lambda m: f"Could not compute the route: {_rec(m[1])}"),
+    (re.compile(r"^No se pudo calcular la salida: (.*)$", re.S), lambda m: f"Could not compute the trip: {_rec(m[1])}"),
+    (re.compile(r"^Servicio de elevaciones no disponible: (.*)$", re.S), lambda m: f"Elevation service unavailable: {m[1]}"),
+]
+
+
+def traducir(detail: str) -> str:
+    """El mensaje en inglés si se conoce; si no, el original."""
+    if not isinstance(detail, str):
+        return detail
+    if detail in EXACTO:
+        return EXACTO[detail]
+    for p, f in PATRONES:
+        m = p.match(detail)
+        if m:
+            return f(m)
+    return detail
+
+
+def para(request, detail: str) -> str:
+    """`detail` en el idioma de la interfaz de la petición (para las respuestas que no pasan por el manejador de HTTPException)."""
+    from . import textos_en
+    return traducir(detail) if textos_en.idioma(request.headers.get("accept-language"), request.query_params.get("idioma")) == "en" else detail

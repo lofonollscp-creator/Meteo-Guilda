@@ -3,7 +3,7 @@
 Esquema OpenAPI completo: `/api/openapi.json`. Respuestas en JSON. Los límites por IP devuelven `429`.
 Las mismas funciones están disponibles como herramientas del [servidor MCP](../backend/meteoguilda/mcp_server.py); la correspondencia completa está en [MAPA-FUNCIONES.md](MAPA-FUNCIONES.md).
 Toda la API exige la sesión de Guilda Work (cookie) salvo `/api/health`, los metadatos OAuth y `/mcp` (token OAuth).
-Idioma: con `Accept-Language: en` (o `?idioma=en`), los textos redactados por reglas (motivos y niveles de riesgo, equipo, notas y métodos) de `/api/forecast`, `/api/route`, `/api/salidas`, `/api/precision` y `/api/verificacion/*` salen en inglés; los niveles y colores no cambian. Sin cabecera, en español.
+Idioma: con `Accept-Language: en` (o `?idioma=en`), los textos redactados por reglas (motivos y niveles de riesgo, equipo, notas y métodos) de `/api/forecast`, `/api/route`, `/api/salidas`, `/api/precision` y `/api/verificacion/*` salen en inglés; los niveles y colores no cambian. Sin cabecera, en español. Con el mismo criterio salen en inglés los mensajes de error (`detail`) y la lectura de IA de `/api/forecast/ai` (caché aparte por idioma).
 
 ## Meteo
 | Método y ruta | Descripción |

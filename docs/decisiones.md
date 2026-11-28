@@ -54,3 +54,10 @@ estaciones, métodos de la verificación) se traducen en el servidor con `backen
 calcula igual, y al final, si la petición llega con `Accept-Language: en` (el front la envía siempre con el idioma de la interfaz, no el del
 navegador) o `?idioma=en`, se devuelve una copia con esos textos en inglés. Los niveles y colores no dependen del idioma. Sin cabecera
 (MCP, curl) sale en español. Un motivo nuevo sin entrada se queda en español; `tests/test_textos_en.py` lo detecta.
+
+Con el mismo criterio, los mensajes de error que ve la persona (`detail` de los 4xx/5xx, el 401 de la puerta de acceso y los errores del
+chat en flujo) se traducen en un manejador de excepciones con `backend/meteoguilda/errores_en.py` (tabla exacta + patrones para los que
+llevan cifras o un motivo técnico detrás); `tests/test_errores_en.py` falla si un `HTTPException` con texto fijo no tiene versión inglesa.
+La lectura de IA de `/api/forecast/ai` se pide en el idioma de la interfaz y su caché lleva el idioma en la clave (lugar, configuración de IA,
+idioma): nunca se sirve la española a quien pide inglés ni al revés. Las guías de Aprende tienen versión inglesa en `web/js/learn-data-en.js`
+(mismos ids y grupos que `learn-data.js`); si faltara una, se muestra la española con `lang="es"` y un aviso.

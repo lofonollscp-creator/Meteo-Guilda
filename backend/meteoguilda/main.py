@@ -15,6 +15,8 @@ from pathlib import Path
 from typing import Literal
 
 import httpx
+from fastapi.exception_handlers import http_exception_handler
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -31,7 +33,7 @@ from . import comparar as comparar_mod
 from . import cuota as cuota_mod
 from .cuota import cuota as cuota_om, hook_antes as _cuota_antes, hook_despues as _cuota_despues
 from . import seguridad
-from . import textos_en
+from . import errores_en, textos_en
 from . import assistant_tools, account, activities, airq, auth, oauth, sources, ai, astro, db, geocode, logbook, openmeteo, portable, qc, radio, repeater_sources, routing, satellites, store
 from .places import BY_SLUG, PLACES, Place
 
@@ -138,9 +140,14 @@ def _cfg_sig(cfg: ai.AIConfig) -> str:
     return f"{cfg.provider}:{cfg.model}:{hashlib.sha256((cfg.api_key or '').encode()).hexdigest()[:8] if cfg.api_key else ''}"
 
 
-async def ai_forecast(http: httpx.AsyncClient, lat: float, lon: float, cfg: ai.AIConfig, cached_only: bool = False) -> dict:
-    """Lectura de IA del pronóstico (caché de 3 h por lugar y configuración; si falla, se recuerda 5 min y se devuelve el resumen por reglas)."""
-    k = (_key(lat, lon), _cfg_sig(cfg))
+EN_SYSTEM = "\nLa persona usa la interfaz en inglés: redacta todos los textos en inglés (las claves del JSON no cambian)."
+
+
+async def ai_forecast(http: httpx.AsyncClient, lat: float, lon: float, cfg: ai.AIConfig, cached_only: bool = False, idioma: str = "es") -> dict:
+    """Lectura de IA del pronóstico (caché de 3 h por lugar, configuración e idioma; si falla, se recuerda 5 min y se devuelve el resumen por reglas).
+    Con `idioma="en"` la IA redacta en inglés y la caché es otra: nunca se sirve la lectura española a quien pide inglés ni al revés."""
+    idioma = "en" if idioma == "en" else "es"
+    k = (_key(lat, lon), _cfg_sig(cfg), idioma)
     if cached_only:   # no genera nada (no gasta tokens): solo devuelve una lectura de IA ya hecha y vigente
         hit = _ai.get(k)
         return hit[1] if hit and hit[1].get("origen") == "ia" and time.time() - hit[0] < AI_TTL else {"origen": "pendiente"}
@@ -149,10 +156,14 @@ async def ai_forecast(http: httpx.AsyncClient, lat: float, lon: float, cfg: ai.A
         if hit and time.time() - hit[0] < AI_TTL:
             return hit[1]
         base = await build_forecast(http, lat, lon)
-        res = await ai.generate(base["datos"], http, cfg=cfg)
+        res = await ai.generate(base["datos"], http, cfg=cfg, **({"system": ai.SYSTEM + EN_SYSTEM} if idioma == "en" else {}))
+        if idioma == "en":
+            aviso = (f"{errores_en.traducir(getattr(ai.generate, 'last_why', '') or '') or 'The AI could not answer right now.'} "
+                     "Showing the automatic summary; try again in a few minutes.")
+        else:
+            aviso = f"{getattr(ai.generate, 'last_why', '') or 'La IA no ha podido responder ahora.'} Se muestra el resumen automático; inténtalo en unos minutos."
         out = ({"pronostico": res[0].model_dump(), "origen": "ia", "modelo_ia": res[1]} if res
-               else {"pronostico": base["pronostico"], "origen": "reglas", "modelo_ia": None,
-                     "aviso": f"{getattr(ai.generate, 'last_why', '') or 'La IA no ha podido responder ahora.'} Se muestra el resumen automático; inténtalo en unos minutos."})
+               else {"pronostico": textos_en.traducir(base["pronostico"], idioma), "origen": "reglas", "modelo_ia": None, "aviso": aviso})
         out["generado"] = int(time.time())
         _ai[k] = (time.time() if res else time.time() - AI_TTL + 300, out)
         if len(_ai) > 500:
@@ -372,6 +383,14 @@ def _idioma(request: Request) -> str:
     return textos_en.idioma(request.headers.get("accept-language"), request.query_params.get("idioma"))
 
 
+@app.exception_handler(StarletteHTTPException)
+async def _errores_en_idioma(request: Request, exc: StarletteHTTPException):
+    """Los mensajes de error (422, 502…) salen en inglés si la interfaz está en inglés (mismo criterio que _idioma). Ver errores_en.py."""
+    if isinstance(exc.detail, str) and _idioma(request) == "en":
+        exc = StarletteHTTPException(exc.status_code, errores_en.traducir(exc.detail), headers=exc.headers)
+    return await http_exception_handler(request, exc)
+
+
 def _en(request: Request, data):
     """Devuelve `data` con los textos de reglas en inglés si la interfaz está en inglés (copia; no toca cachés). Ver textos_en.py."""
     return textos_en.traducir(data, _idioma(request))
@@ -499,7 +518,7 @@ async def forecast_ai(request: Request, place: str | None = None, lat: float | N
     if not solo_cache:
         limit(request, "ai")
     try:
-        return await ai_forecast(H(request), la, lo, cfg, cached_only=solo_cache)
+        return await ai_forecast(H(request), la, lo, cfg, cached_only=solo_cache, idioma=_idioma(request))
     except httpx.HTTPError as e:
         raise HTTPException(502, f"Fuente de modelos no disponible: {e}") from e
 
@@ -640,10 +659,10 @@ async def assistant_stream(request: Request, req: ChatReq):
         try:
             await cola.put({"t": "fin", **(await _asistente(request, req, cola.put_nowait))})
         except HTTPException as e:
-            await cola.put({"t": "error", "status": e.status_code, "detail": e.detail if isinstance(e.detail, str) else "Error"})
+            await cola.put({"t": "error", "status": e.status_code, "detail": errores_en.para(request, e.detail) if isinstance(e.detail, str) else "Error"})
         except Exception as e:  # noqa: BLE001
             log.warning("asistente (flujo): %s", e)
-            await cola.put({"t": "error", "status": 500, "detail": "Error interno del asistente"})
+            await cola.put({"t": "error", "status": 500, "detail": errores_en.para(request, "Error interno del asistente")})
 
     async def flujo():
         tarea = asyncio.create_task(correr())

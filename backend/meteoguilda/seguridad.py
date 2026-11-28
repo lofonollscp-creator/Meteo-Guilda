@@ -18,6 +18,8 @@ from urllib.parse import urlparse
 from fastapi import Request
 from fastapi.responses import JSONResponse
 
+from . import errores_en
+
 log = logging.getLogger("meteoguilda.seguridad")
 PUBLICAS = ("/api/auth/", "/api/oauth/", "/api/health", "/api/descargar/", "/.well-known/")
 INSEGUROS = {"POST", "PUT", "PATCH", "DELETE"}
@@ -54,12 +56,12 @@ async def puerta(request: Request, call_next):
     tiene_sesion = bool(request.cookies.get(auth.SESSION_COOKIE))
     if method in INSEGUROS and tiene_sesion and origen_ajeno(request):
         log.warning("CSRF: rechazada %s %s desde otro origen", method, path)
-        return JSONResponse({"detail": "Petición de otro sitio rechazada"}, status_code=403)
+        return JSONResponse({"detail": errores_en.para(request, "Petición de otro sitio rechazada")}, status_code=403)
     if (login_configurado() and not qa_activo() and not publica(path) and request.headers.get("x-forwarded-for")):
         try:
             ok = tiene_sesion and auth.session_user(request) is not None
         except Exception:  # noqa: BLE001  (sin base no se puede comprobar la sesión)
-            return JSONResponse({"detail": "Servicio no disponible"}, status_code=503)
+            return JSONResponse({"detail": errores_en.para(request, "Servicio no disponible")}, status_code=503)
         if not ok:
-            return JSONResponse({"detail": "Inicia sesión"}, status_code=401, headers={"cache-control": "no-store", "x-auth": "login"})
+            return JSONResponse({"detail": errores_en.para(request, "Inicia sesión")}, status_code=401, headers={"cache-control": "no-store", "x-auth": "login"})
     return await call_next(request)

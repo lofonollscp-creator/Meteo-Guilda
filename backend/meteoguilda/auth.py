@@ -15,7 +15,7 @@ from urllib.parse import quote, urlparse
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 
-from . import db
+from . import db, errores_en
 from .oauth import (COOKIE, _page, _fail, _pending, allowed_emails, enabled, hydra_profile, hydra_url, origin, rnd,
                     sha256, TX_SECONDS)
 
@@ -112,14 +112,14 @@ def check(request: Request):
         original = h.get("x-forwarded-uri", "/")
         return RedirectResponse("/api/auth/login?return_to=" + quote(safe_return(original), safe=""), status_code=302,
                                 headers={"cache-control": "no-store"})
-    return JSONResponse({"detail": "Inicia sesión"}, status_code=401, headers={"cache-control": "no-store", "x-auth": "login"})
+    return JSONResponse({"detail": errores_en.para(request, "Inicia sesión")}, status_code=401, headers={"cache-control": "no-store", "x-auth": "login"})
 
 
 @router.get("/api/auth/me")
 def me(request: Request):
     user = session_user(request)
     if not user:
-        return JSONResponse({"detail": "Inicia sesión"}, status_code=401, headers={"cache-control": "no-store"})
+        return JSONResponse({"detail": errores_en.para(request, "Inicia sesión")}, status_code=401, headers={"cache-control": "no-store"})
     return {"email": user["email"]}
 
 
