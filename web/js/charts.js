@@ -1,4 +1,4 @@
-import { LOC } from "./util.js";
+import { LOC, U, cv } from "./util.js";
 // Gráficos SVG propios (sin dependencias): bandas, barras, viento con flechas, áreas, líneas, meteograma y perfil.
 const NS = "http://www.w3.org/2000/svg";
 const M = { l: 36, r: 10, t: 12, b: 36 };
@@ -209,7 +209,7 @@ export function renderStrip(host, items, rows, axis) {
     const show = (e) => {
       const i = at(e); if (i < 0 || i >= n) return;
       const d = new Date(items[i].time), when = `${d.toLocaleDateString(LOC, { weekday: "short", day: "numeric" }).replace(".", "")} ${String(d.getHours()).padStart(2, "0")}h`;
-      const vals = rows.map((r) => { const v = r.val(i); return v == null ? "" : `${r.label.replace(/ ?(°C|mm|%)$/, "")} <b>${r.text(v) || "0"}</b>`; }).filter(Boolean).join(" · ");
+      const vals = rows.map((r) => { const v = r.val(i); return v == null ? "" : `${r.label.replace(/ ?(°C|°F|mm|in|%)$/, "")} <b>${r.text(v) || "0"}</b>`; }).filter(Boolean).join(" · ");
       mark.setAttribute("x", lw + i * cw); mark.setAttribute("opacity", 0.18);
       showBubble(bubble, wrap, svg, W, lw + i * cw + cw / 2, `${when} · ${vals}`);
     };
@@ -264,7 +264,8 @@ export function renderModels(host, items, series, mean, axis, opts = {}) {
 export function renderProfile(host, route, onCursor) {
   responsive(host, () => {
     const W = widthOf(host), H = 190, iw = W - M.l - M.r, ih = H - M.t - 26;
-    const P = route.perfil, tot = route.distancia_km;
+    // En la unidad de pantalla (km/m o mi/ft); «km» guarda la distancia original para onCursor (el mapa trabaja en km).
+    const P = route.perfil.map((p) => ({ km: p.d_km, d_km: cv.dist(p.d_km), ele: cv.altura(p.ele) })), tot = cv.dist(route.distancia_km);
     host.innerHTML = '<div class="chart"><h4>Perfil y riesgo<span></span></h4></div>';
     const box = host.firstChild, readout = box.querySelector("span"), sub = "";
     if (!P.length) { box.insertAdjacentHTML("beforeend", '<p class="empty">Perfil de elevación no disponible.</p>'); return; }
@@ -273,7 +274,7 @@ export function renderProfile(host, route, onCursor) {
     const ticks = niceTicks(lo - 20, hi + 20, 3), y0 = ticks[0], y1 = ticks.at(-1);
     const x = (d) => M.l + (d / tot) * iw, y = (e) => M.t + ih - ((e - y0) / (y1 - y0 || 1)) * ih;
     ticks.forEach((t) => { el("line", { class: "gl", x1: M.l, x2: W - M.r, y1: y(t), y2: y(t) }, svg); el("text", { x: M.l - 6, y: y(t) + 3.5, "text-anchor": "end" }, svg).textContent = f0(t); });
-    const S = route.muestras, lvAt = (d) => { let k = 0; for (let i = 0; i < S.length; i++) if (S[i].d_km <= d + 1e-6) k = i; return S[k].nivel ?? 0; };
+    const S = route.muestras.map((s) => ({ ...s, d_km: cv.dist(s.d_km) })), lvAt = (d) => { let k = 0; for (let i = 0; i < S.length; i++) if (S[i].d_km <= d + 1e-6) k = i; return S[k].nivel ?? 0; };
     // segmentos coloreados según el nivel de la muestra más cercana anterior
     for (let i = 1; i < P.length; i++) {
       const a = P[i - 1], b = P[i], lv = lvAt((a.d_km + b.d_km) / 2);
@@ -281,7 +282,7 @@ export function renderProfile(host, route, onCursor) {
     }
     el("polyline", { class: "ln", points: P.map((p) => `${x(p.d_km)},${y(p.ele)}`).join(" ") }, svg);
     const step = tot > 40 ? 10 : tot > 15 ? 5 : tot > 6 ? 2 : 1;
-    for (let d = 0; d <= tot + 1e-6; d += step) el("text", { x: x(d), y: H - 8, "text-anchor": "middle" }, svg).textContent = `${d} km`;
+    for (let d = 0; d <= tot + 1e-6; d += step) el("text", { x: x(d), y: H - 8, "text-anchor": "middle" }, svg).textContent = `${d} ${U.dist}`;
     S.forEach((s) => el("circle", { class: `sdot lv${s.nivel ?? 0}`, cx: x(s.d_km), cy: y(P.reduce((b, p) => (Math.abs(p.d_km - s.d_km) < Math.abs(b.d_km - s.d_km) ? p : b)).ele), r: 4 }, svg));
     const cur = el("line", { class: "cur", y1: M.t, y2: M.t + ih }, svg), dot = el("circle", { class: "dot", r: 3.5 }, svg);
     const move = (e) => {
@@ -290,8 +291,8 @@ export function renderProfile(host, route, onCursor) {
       cur.setAttribute("x1", x(p.d_km)); cur.setAttribute("x2", x(p.d_km)); cur.style.opacity = 0.35;
       dot.setAttribute("cx", x(p.d_km)); dot.setAttribute("cy", y(p.ele)); dot.style.opacity = 1;
       const s = S.reduce((b, q) => (Math.abs(q.d_km - d) < Math.abs(b.d_km - d) ? q : b));
-      readout.innerHTML = `<b>${p.d_km.toFixed(1)} km</b> · ${p.ele} m · ${s.t ? new Date(s.t).toLocaleTimeString(LOC, { hour: "2-digit", minute: "2-digit" }) : ""}`;
-      onCursor?.(p.d_km);
+      readout.innerHTML = `<b>${p.d_km.toFixed(1)} ${U.dist}</b> · ${Math.round(p.ele)} ${U.altura} · ${s.t ? new Date(s.t).toLocaleTimeString(LOC, { hour: "2-digit", minute: "2-digit" }) : ""}`;
+      onCursor?.(p.km);
     };
     const leave = () => { cur.style.opacity = dot.style.opacity = 0; readout.innerHTML = sub; onCursor?.(null); };
     svg.addEventListener("pointermove", move); svg.addEventListener("pointerdown", move); svg.addEventListener("pointerleave", leave);
@@ -322,7 +323,7 @@ export function renderRose(host, steps) {
     const r = R * Math.sqrt(cnt[k] / max), a0 = ((k - 0.42) * 22.5 - 90) * Math.PI / 180, a1 = ((k + 0.42) * 22.5 - 90) * Math.PI / 180;
     const p = (a, rr) => `${c + rr * Math.cos(a)},${c + rr * Math.sin(a)}`;
     const w = el("path", { d: `M${c},${c} L${p(a0, r)} A${r},${r} 0 0 1 ${p(a1, r)} Z`, fill: ramp(SCALES.wind, sp[k] / cnt[k]), class: "petal" }, svg);
-    el("title", {}, w).textContent = `${SECT[k]}: ${Math.round((cnt[k] / total) * 100)}% del tiempo, ${Math.round(sp[k] / cnt[k])} km/h de media`;
+    el("title", {}, w).textContent = `${SECT[k]}: ${Math.round((cnt[k] / total) * 100)}% del tiempo, ${Math.round(cv.viento(sp[k] / cnt[k]))} ${U.viento} de media`;
   }
   [["N", 0], ["E", 90], ["S", 180], ["O", 270]].forEach(([t, d]) => {
     const a = (d - 90) * Math.PI / 180;

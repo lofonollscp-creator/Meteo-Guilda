@@ -1,4 +1,4 @@
-import { $, $$, api, esc, nf, nf1, t0, LS, debounce, compass, wd, hh, slug, distKm, LOC } from "./util.js";
+import { $, $$, api, esc, nf, nf1, t0, LS, debounce, compass, wd, hh, slug, distKm, LOC, t, U, cv, IMP, fmtTemp, fmtDTemp, fmtViento, fmtLluvia, fmtNieve, fmtAltura, fmtDist, fmtTxt } from "./util.js";
 import { renderCharts, renderStrip, renderModels, MODEL_COLORS, sparkline, ramp, SCALES, renderRose, moonSvg, sunArc } from "./charts.js";
 import { icon } from "./icons.js";
 import { pushSettings } from "./sync.js";
@@ -77,9 +77,9 @@ function placeRow(go, name, area, snap, { current, pinned } = {}) {
   const n = snap;
   return `<li><button class="place" data-go="${esc(go)}" aria-current="${!!current}">
     <span class="place-name">${pinned ? icon("pin", 12, "pinned") : ""}${esc(name)}</span>
-    <span class="place-temp"><span class="num">${n ? t0(n.temp_c) + "°" : '<span class="skeleton">00°</span>'}</span></span>
+    <span class="place-temp"><span class="num">${n ? fmtTemp(n.temp_c) : '<span class="skeleton">00°</span>'}</span></span>
     <span class="place-area">${esc(area)}</span>
-    <span class="place-meta">${n ? sparkline(n.spark) + `<span class="num">racha ${n.gust_kmh} · lluvia ${nf1.format(n.rain_24h_mm)}</span>` : ""}</span></button></li>`;
+    <span class="place-meta">${n ? sparkline(n.spark) + `<span class="num">racha ${fmtViento(n.gust_kmh, false)} · lluvia ${fmtLluvia(n.rain_24h_mm, false)}</span>` : ""}</span></button></li>`;
 }
 function renderPlaces() {
   $("#places").innerHTML = places.length ? places.map((p) => placeRow(`#/forecast/${p.slug}`, p.name, p.area, p.now, { current: sel?.slug === p.slug })).join("")
@@ -183,7 +183,7 @@ function setupSearch() {
         try {
           const res = await api(`/api/search?q=${encodeURIComponent(t)}`);
           if (q.value.trim() !== t) return;
-          html += paint("Resultados", res.map((r) => ({ name: r.name, sub: [r.admin2, r.admin1, r.country].filter(Boolean).join(" · ") + (r.ele != null ? ` · ${nf.format(r.ele)} m` : ""), lat: r.lat, lon: r.lon })));
+          html += paint("Resultados", res.map((r) => ({ name: r.name, sub: [r.admin2, r.admin1, r.country].filter(Boolean).join(" · ") + (r.ele != null ? ` · ${fmtAltura(r.ele)}` : ""), lat: r.lat, lon: r.lon })));
           if (!res.length) html += '<div class="r-head">Sin resultados</div>';
         } catch (e) { html += `<div class="r-head">${esc(e.message)}</div>`; }
       }
@@ -286,7 +286,7 @@ function render(d) {
   const cloud = avg(day.map((x) => x.nubes_pct?.mean ?? 0)), iso = day.map((x) => x.isocero_m?.mean).filter((v) => v != null);
   const near = c.estaciones_cercanas?.find((s) => s.dist_km <= 30 && s.temp_c != null);
   const mountain = lug.kind === "montaña" || (c.ubicacion.altitud_m ?? 0) > 900;
-  const alt = c.ubicacion.altitud_m != null ? ` · ${nf.format(c.ubicacion.altitud_m)} m` : "";
+  const alt = c.ubicacion.altitud_m != null ? ` · ${fmtAltura(c.ubicacion.altitud_m)}` : "";
   const q0m = getQth(), isMine = q0m?.lat != null && Math.abs(q0m.lat - la) < 0.002 && Math.abs(q0m.lon - lo) < 0.002;
   const area = isMine ? `Mi ubicación${q0m.locator ? ` · ${esc(q0m.locator)}` : ""}${alt}` : lug.area ? `${esc(lug.area)} · ${esc(lug.region)}${alt}` : `${la.toFixed(3)}°, ${lo.toFixed(3)}°${alt}`;
   lastData = d; dayZoom = null;
@@ -297,8 +297,8 @@ function render(d) {
   const dayRows = c.dias.map((x) => {
     const l = ((x.temp_min_c - gmin) / (gmax - gmin || 1)) * 100, w = Math.max(6, ((x.temp_max_c - x.temp_min_c) / (gmax - gmin || 1)) * 100);
     return `<div class="day"><span class="dn">${esc(wd(x.fecha))}</span>
-      <div><div class="tt"><span>${t0(x.temp_min_c)}°</span><span>${t0(x.temp_max_c)}°</span></div><div class="rng"><i style="left:${l}%;width:${w}%;--c1:${ramp(SCALES.temp, x.temp_min_c)};--c2:${ramp(SCALES.temp, x.temp_max_c)}"></i></div></div>
-      <span class="m">${nf1.format(x.lluvia_mm)}<small>mm</small></span><span class="m">${x.racha_max_kmh}<small>km/h</small></span></div>`;
+      <div><div class="tt"><span>${fmtTemp(x.temp_min_c)}</span><span>${fmtTemp(x.temp_max_c)}</span></div><div class="rng"><i style="left:${l}%;width:${w}%;--c1:${ramp(SCALES.temp, x.temp_min_c)};--c2:${ramp(SCALES.temp, x.temp_max_c)}"></i></div></div>
+      <span class="m">${fmtLluvia(x.lluvia_mm, false)}<small>${U.lluvia}</small></span><span class="m">${fmtViento(x.racha_max_kmh, false)}<small>${U.viento}</small></span></div>`;
   }).join("");
 
   ctx.top?.({ page: lug.name, fresh: `Actualizado ${fmtTime(d.generado)} · ${nm} modelos`, place: ctx.home()?.name || "" });
@@ -309,19 +309,19 @@ function render(d) {
   <div id="avisos" class="avisos" aria-live="polite"></div>
 
   <div class="hero" style="--tint:${tint}">
-    <div class="hero-temp num" aria-label="Temperatura prevista ahora">${t0(now.temp_c.mean)}<sup>°C</sup></div>
-    <div class="hero-note">${near ? `Estación <b>${esc(near.nombre || near.id)}</b> (${esc(near.fuente || "APRS")}) a ${near.dist_km} km${hace(near.hora)} mide <b class="num">${t0(near.temp_c)} °C</b>${difModelo(near.temp_c, now.temp_c.mean)}.` : `Media de ${nm} modelos para el tramo actual. Sin estaciones cercanas con datos fiables.`}</div>
+    <div class="hero-temp num" aria-label="Temperatura prevista ahora">${fmtTemp(now.temp_c.mean).replace("°", "")}<sup>${U.temp}</sup></div>
+    <div class="hero-note">${near ? `Estación <b>${esc(near.nombre || near.id)}</b> (${esc(near.fuente || "APRS")}) a ${fmtDist(near.dist_km, true, 0)}${hace(near.hora)} mide <b class="num">${fmtTemp(near.temp_c, true)}</b>${difModelo(near.temp_c, now.temp_c.mean)}.` : `Media de ${nm} modelos para el tramo actual. Sin estaciones cercanas con datos fiables.`}</div>
     <div class="hero-now">
-      ${now.viento_dir_txt ? `<span>Viento <b>${now.viento_dir_txt} ${t0(now.viento_kmh?.mean)} km/h</b></span>` : ""}
+      ${now.viento_dir_txt ? `<span>Viento <b>${now.viento_dir_txt} ${fmtViento(now.viento_kmh?.mean)}</b></span>` : ""}
       ${now.humedad_pct ? `<span>Humedad <b>${t0(now.humedad_pct.mean)}%</b></span>` : ""}
       ${now.presion_hpa ? `<span>Presión <b>${t0(now.presion_hpa.mean)} hPa</b> ${trend}</span>` : ""}
     </div>
   </div>
 
   <div class="stats">
-    <div class="stat"><span class="lbl">Viento máx.</span><span class="num">${t0(wind24)}<small>km/h</small></span></div>
-    <div class="stat"><span class="lbl">Racha máx.</span><span class="num">${t0(gust24)}<small>km/h</small></span></div>
-    <div class="stat"><span class="lbl">Lluvia 24 h</span><span class="num">${nf1.format(rain24)}<small>mm</small></span></div>
+    <div class="stat"><span class="lbl">Viento máx.</span><span class="num">${fmtViento(wind24, false)}<small>${U.viento}</small></span></div>
+    <div class="stat"><span class="lbl">Racha máx.</span><span class="num">${fmtViento(gust24, false)}<small>${U.viento}</small></span></div>
+    <div class="stat"><span class="lbl">Lluvia 24 h</span><span class="num">${fmtLluvia(rain24, false)}<small>${U.lluvia}</small></span></div>
     <div class="stat"><span class="lbl">Nubosidad</span><span class="num">${t0(cloud)}<small>%</small></span></div>
     ${mountain && iso.length ? `<div class="stat"><span class="lbl">Isocero</span><span class="num">${t0(avg(iso))}<small>m</small></span></div>` : ""}
   </div>
@@ -365,15 +365,15 @@ function render(d) {
 
   <section class="sec"><div class="label">Observaciones reales <em>${srcs.length ? esc(srcs.join(" · ")) : "APRS · METAR · XEMA"}</em></div>
     ${c.contraste ? `<div class="contr ${esc(c.contraste.acuerdo)}"><span class="dot"></span><div><b>${c.contraste.acuerdo === "alto" ? "Las estaciones coinciden con los modelos" : c.contraste.acuerdo === "medio" ? "Ligera desviación entre estaciones y modelos" : "Las estaciones discrepan de los modelos"}</b>
-      <small>${[c.contraste.temp && `<span>Temperatura: ${c.contraste.temp.obs}° medidos · ${c.contraste.temp.modelo}° previstos</span>`, c.contraste.viento && `<span>viento: ${c.contraste.viento.obs} · ${c.contraste.viento.modelo} km/h</span>`].filter(Boolean).join(" · ")} · <span>${c.contraste.estaciones} ${c.contraste.estaciones === 1 ? "estación" : "estaciones"} a ≤ 30 km.</span> <span>${esc(c.contraste.nota)}</span></small></div></div>` : ""}
-    ${c.estaciones_cercanas?.length ? `<div class="tablewrap"><table><thead><tr><th>Estación</th><th>Fuente</th><th>Dist.</th><th>°C</th><th>Viento</th><th>Racha</th><th>HR</th><th>hPa</th><th>Lluvia 1 h</th></tr></thead><tbody>
-      ${c.estaciones_cercanas.map((s) => `<tr><td>${esc(s.nombre || s.id)}${s.hora ? `<br><small class="num">${esc(new Date(s.hora).toLocaleTimeString(LOC, { hour: "2-digit", minute: "2-digit" }))}</small>` : ""}</td><td>${esc(s.fuente || "APRS")}</td><td class="num">${s.dist_km} km</td><td class="num">${s.temp_c != null ? nf1.format(s.temp_c) : "–"}</td><td class="num">${s.viento_kmh ?? "–"}</td><td class="num">${s.racha_kmh ?? "–"}</td><td class="num">${s.humedad_pct != null ? s.humedad_pct + "%" : "–"}</td><td class="num">${s.presion_hpa != null ? nf1.format(s.presion_hpa) : "–"}</td><td class="num">${s.lluvia_1h_mm != null ? nf1.format(s.lluvia_1h_mm) + " mm" : "–"}</td></tr>`).join("")}</tbody></table></div>`
-      : `<p class="empty">Ninguna estación (APRS, METAR o XEMA) con datos fiables en 40 km. El pronóstico se apoya solo en modelos numéricos.</p>`}</section>
+      <small>${[c.contraste.temp && `<span>Temperatura: ${fmtTemp(c.contraste.temp.obs, false, 1)} medidos · ${fmtTemp(c.contraste.temp.modelo, false, 1)} previstos</span>`, c.contraste.viento && `<span>viento: ${fmtViento(c.contraste.viento.obs, false)} · ${fmtViento(c.contraste.viento.modelo)}</span>`].filter(Boolean).join(" · ")} · <span>${c.contraste.estaciones} ${c.contraste.estaciones === 1 ? "estación" : "estaciones"} a ≤ ${IMP ? "19 mi" : "30 km"}.</span> <span>${esc(c.contraste.nota)}</span></small></div></div>` : ""}
+    ${c.estaciones_cercanas?.length ? `<div class="tablewrap"><table><thead><tr><th>Estación</th><th>Fuente</th><th>Dist.</th><th>${U.temp}</th><th>Viento</th><th>Racha</th><th>HR</th><th>hPa</th><th>Lluvia 1 h</th></tr></thead><tbody>
+      ${c.estaciones_cercanas.map((s) => `<tr><td>${esc(s.nombre || s.id)}${s.hora ? `<br><small class="num">${esc(new Date(s.hora).toLocaleTimeString(LOC, { hour: "2-digit", minute: "2-digit" }))}</small>` : ""}</td><td>${esc(s.fuente || "APRS")}</td><td class="num">${fmtDist(s.dist_km, true, 0)}</td><td class="num">${fmtTemp(s.temp_c, false, 1).replace("°", "")}</td><td class="num">${fmtViento(s.viento_kmh, false)}</td><td class="num">${fmtViento(s.racha_kmh, false)}</td><td class="num">${s.humedad_pct != null ? s.humedad_pct + "%" : "–"}</td><td class="num">${s.presion_hpa != null ? nf1.format(s.presion_hpa) : "–"}</td><td class="num">${fmtLluvia(s.lluvia_1h_mm)}</td></tr>`).join("")}</tbody></table></div>`
+      : `<p class="empty">${IMP ? "Ninguna estación (APRS, METAR o XEMA) con datos fiables en 25 mi. El pronóstico se apoya solo en modelos numéricos." : "Ninguna estación (APRS, METAR o XEMA) con datos fiables en 40 km. El pronóstico se apoya solo en modelos numéricos."}</p>`}</section>
 
   <section class="sec"><div class="label">Datos de origen</div>
     <p class="empty">Cada cifra del texto se comprueba contra estos datos antes de mostrarse. Modelos (${nm}): ${esc(c.modelos.map((m) => MODEL_NAMES[m] || m).join(", "))}. Los mismos datos están disponibles para tu propia IA mediante el <a href="#/learn/mcp">servidor MCP</a>.</p>
-    <details><summary>Ver tabla de datos crudos</summary><div class="tablewrap"><table><thead><tr><th>Tramo</th><th>°C</th><th>Rango</th><th>Viento</th><th>Racha</th><th>mm</th><th>Conf.</th></tr></thead><tbody>
-      ${T.map((s) => `<tr><td>${esc(s.time.slice(5, 10).split("-").reverse().join("/"))} ${s.time.slice(11, 13)}h</td><td class="num">${t0(s.temp_c?.mean)}</td><td class="num">${t0(s.temp_c?.min)}…${t0(s.temp_c?.max)}</td><td class="num">${s.viento_kmh?.mean ?? "–"}</td><td class="num">${s.racha_kmh?.max ?? "–"}</td><td class="num">${nf1.format(s.lluvia_mm?.mean ?? 0)}</td><td>${esc(s.confianza)}</td></tr>`).join("")}</tbody></table></div></details></section>
+    <details><summary>Ver tabla de datos crudos</summary><div class="tablewrap"><table><thead><tr><th>Tramo</th><th>${U.temp}</th><th>Rango</th><th>Viento</th><th>Racha</th><th>${U.lluvia}</th><th>Conf.</th></tr></thead><tbody>
+      ${T.map((s) => `<tr><td>${esc(s.time.slice(5, 10).split("-").reverse().join("/"))} ${s.time.slice(11, 13)}h</td><td class="num">${t0(cv.temp(s.temp_c?.mean))}</td><td class="num">${t0(cv.temp(s.temp_c?.min))}…${t0(cv.temp(s.temp_c?.max))}</td><td class="num">${fmtViento(s.viento_kmh?.mean, false)}</td><td class="num">${fmtViento(s.racha_kmh?.max, false)}</td><td class="num">${fmtLluvia(s.lluvia_mm?.mean ?? 0, false)}</td><td>${esc(s.confianza)}</td></tr>`).join("")}</tbody></table></div></details></section>
   <footer class="foot">Meteo Guilda combina ${nm} modelos numéricos abiertos (ECMWF, DWD ICON, NOAA GFS, Météo-France, ECCC GEM, UK Met Office, KNMI) con observaciones de balizas APRS, METAR de aeropuertos y estaciones XEMA del Meteocat. Las estaciones pueden tener errores; el sistema filtra las APRS pero no las garantiza.</footer>`;
 
   paintActions();
@@ -463,11 +463,11 @@ async function loadInsights(at, my) {
   if (a) rows.push({ ic: "warn", cls: `lv-${a.color}`, t: `Aviso ${a.color}: ${a.evento}`, s: `${a.zona}${a.hasta ? ` · hasta ${new Date(a.hasta).toLocaleString(LOC, { weekday: "short", hour: "2-digit", minute: "2-digit" })}` : ""}`, ask: `¿Qué implica el aviso ${a.color} de ${a.evento} en ${a.zona}?`, cta: "Preguntar" });
   const k = fc?.datos?.contraste;                 // estaciones reales frente a modelos: solo se avisa si no encajan
   if (k && k.acuerdo !== "alto") {
-    const bits = [k.temp && `${k.temp.obs}° medidos frente a ${k.temp.modelo}° de los modelos`, k.viento && `viento ${k.viento.obs} frente a ${k.viento.modelo} km/h`].filter(Boolean).join(" · ");
+    const bits = [k.temp && `${fmtTemp(k.temp.obs, false, 1)} medidos frente a ${fmtTemp(k.temp.modelo, false, 1)} de los modelos`, k.viento && `viento ${fmtViento(k.viento.obs, false)} frente a ${fmtViento(k.viento.modelo)}`].filter(Boolean).join(" · ");
     rows.push({ ic: "info", cls: k.acuerdo === "bajo" ? "lv-naranja" : "lv-amarillo", t: k.acuerdo === "bajo" ? "Las estaciones reales discrepan de los modelos" : "Las estaciones reales se desvían algo de los modelos", s: `${bits} · ${k.estaciones} ${k.estaciones === 1 ? "estación" : "estaciones"}`, ask: `Las estaciones cercanas no coinciden con los modelos en ${nm}: ¿qué debo esperar las próximas horas?`, cta: "Preguntar" });
   }
   const w = act?.ventanas?.[0];
-  if (w) rows.push({ ic: "route", t: `Mejor ventana para caminar: ${dia(w.desde)} ${hm(w.desde)}–${hm(w.hasta)}`, s: `${w.puntuacion}/100${w.temp_c ? ` · ${w.temp_c[0]}–${w.temp_c[1]} °C` : ""} · viento hasta ${w.viento_kmh_max} km/h${w.lluvia_mm ? ` · ${nf1.format(w.lluvia_mm)} mm` : " · sin lluvia"}`, ask: `Prepárame una salida a caminar el ${dia(w.desde)} de ${hm(w.desde)} a ${hm(w.hasta)}`, cta: "Preguntar" });
+  if (w) rows.push({ ic: "route", t: `Mejor ventana para caminar: ${dia(w.desde)} ${hm(w.desde)}–${hm(w.hasta)}`, s: `${w.puntuacion}/100${w.temp_c ? ` · ${fmtTemp(w.temp_c[0]).replace("°", "")}–${fmtTemp(w.temp_c[1], true)}` : ""} · viento hasta ${fmtViento(w.viento_kmh_max)}${w.lluvia_mm ? ` · ${fmtLluvia(w.lluvia_mm)}` : " · sin lluvia"}`, ask: `Prepárame una salida a caminar el ${dia(w.desde)} de ${hm(w.desde)} a ${hm(w.hasta)}`, cta: "Preguntar" });
   const p = sat?.pasos?.[0];
   if (p) rows.push({ ic: "satellite", t: `${p.satelite} pasa a las ${clock(p.aos)}, a ${p.max_el}° de altura`, s: `${Math.round(p.duracion_s / 60)} min · sale por ${compass(p.aos_az)}`, href: "#/radio/satelites", cta: "Ver paso" });
   if (!rows.length) return;
@@ -483,8 +483,8 @@ async function loadOficial(la, lo, my, dias) {
   if (my !== req || !$("#oficial") || !r?.disponible || !r.dias?.length) return;
   const mod = new Map((dias || []).map((x) => [x.fecha, x]));
   const dn = (f) => new Date(f + "T12:00").toLocaleDateString(LOC, { weekday: "short", day: "numeric" }).replace(".", "");
-  const fila = (x) => { const m = mod.get(x.fecha), dif = m && x.tmax != null && m.temp_max_c != null ? Math.round(x.tmax - m.temp_max_c) : null;
-    return `<tr><td>${esc(dn(x.fecha))}</td><td>${esc(x.cielo || "–")}</td><td class="num">${x.tmin != null ? Math.round(x.tmin) : "–"}°/${x.tmax != null ? Math.round(x.tmax) : "–"}°</td><td class="num">${m ? t0(m.temp_max_c) + "°" : "–"}${dif ? ` <small>(${dif > 0 ? "+" : ""}${dif})</small>` : ""}</td><td class="num">${x.lluvia_prob_pct != null ? Math.round(x.lluvia_prob_pct) + "%" : "–"}</td></tr>`; };
+  const fila = (x) => { const m = mod.get(x.fecha), dif = m && x.tmax != null && m.temp_max_c != null ? Math.round(cv.dtemp(x.tmax - m.temp_max_c)) : null;
+    return `<tr><td>${esc(dn(x.fecha))}</td><td>${esc(x.cielo || "–")}</td><td class="num">${fmtTemp(x.tmin)}/${fmtTemp(x.tmax)}</td><td class="num">${m ? fmtTemp(m.temp_max_c) : "–"}${dif ? ` <small>(${dif > 0 ? "+" : ""}${dif})</small>` : ""}</td><td class="num">${x.lluvia_prob_pct != null ? Math.round(x.lluvia_prob_pct) + "%" : "–"}</td></tr>`; };
   box.hidden = false;
   box.innerHTML = `<div class="label">Predicción oficial · Meteocat <em>${esc(r.municipio)}${r.antiguo ? " · dato de hace más de un día" : ""}</em></div>
     <div class="tablewrap"><table><thead><tr><th>Día</th><th>Cielo</th><th>Mín/máx</th><th>Modelos</th><th>Lluvia</th></tr></thead><tbody>${r.dias.slice(0, 7).map(fila).join("")}</tbody></table></div>
@@ -498,8 +498,8 @@ async function loadPrecision(la, lo, my) {
   const top = r.modelos.slice(0, 3), peor = r.modelos.length > 3 ? r.modelos[r.modelos.length - 1] : null;
   box.hidden = false;
   box.innerHTML = `<b>Quién acierta más en ${esc(r.lugar)}</b> <small>(temperatura a 24 h, últimos ${r.dias} días)</small>
-    <ol>${top.map((m) => `<li><span>${esc(m.etiqueta)}</span><span class="num">±${nf1.format(m.mae_c)}°</span></li>`).join("")}</ol>
-    ${peor ? `<small>El menos acertado: ${esc(peor.etiqueta)} (±${nf1.format(peor.mae_c)}°).</small>` : ""}`;
+    <ol>${top.map((m) => `<li><span>${esc(m.etiqueta)}</span><span class="num">±${fmtDTemp(m.mae_c, false)}</span></li>`).join("")}</ol>
+    ${peor ? `<small>El menos acertado: ${esc(peor.etiqueta)} (±${fmtDTemp(peor.mae_c, false)}).</small>` : ""}`;
 }
 async function loadAvisos(la, lo, my) {
   const box = $("#avisos"); if (!box) return;
@@ -537,9 +537,9 @@ async function showActivity(la, lo) {
     const r = await api(`/api/activity?activity=${actSel}&lat=${la}&lon=${lo}`);
     if (!$("#actout")) return;
     const n = r.ahora;
-    out.innerHTML = `${n ? `<div class="actnow"><span class="pill ${scoreCls(n.puntuacion)}"><i></i>Ahora ${n.puntuacion}/100</span><span class="empty">${n.en_franja ? (n.motivos.length ? "Penaliza: " + esc(n.motivos.join(", ")) : "Condiciones buenas.") : "Fuera de la franja habitual de esta actividad."}</span></div>` : ""}
+    out.innerHTML = `${n ? `<div class="actnow"><span class="pill ${scoreCls(n.puntuacion)}"><i></i>Ahora ${n.puntuacion}/100</span><span class="empty">${n.en_franja ? (n.motivos.length ? "Penaliza: " + esc(n.motivos.map(fmtTxt).join(", ")) : "Condiciones buenas.") : "Fuera de la franja habitual de esta actividad."}</span></div>` : ""}
       ${r.ventanas.length ? `<ol class="wins">${r.ventanas.map((w) => `<li><b>${esc(winTxt(w))}</b> <span class="pill ${scoreCls(w.puntuacion)}"><i></i>${w.puntuacion}/100</span>
-        <span class="empty">${w.horas} h${w.temp_c ? ` · ${w.temp_c[0]}–${w.temp_c[1]} °C` : ""} · viento hasta ${w.viento_kmh_max} km/h · ${w.lluvia_mm ? w.lluvia_mm + " mm de lluvia" : "sin lluvia"}</span></li>`).join("")}</ol>`
+        <span class="empty">${w.horas} h${w.temp_c ? ` · ${fmtTemp(w.temp_c[0]).replace("°", "")}–${fmtTemp(w.temp_c[1], true)}` : ""} · viento hasta ${fmtViento(w.viento_kmh_max)} · ${w.lluvia_mm ? fmtLluvia(w.lluvia_mm) + " de lluvia" : "sin lluvia"}</span></li>`).join("")}</ol>`
         : '<p class="empty">No hay ventanas buenas en los próximos días con los criterios de esta actividad.</p>'}
       <p class="empty" style="font-size:12px">${esc(r.criterio)}</p>`;
   } catch (e) { out.innerHTML = `<p class="empty">No se pudo calcular (${esc(e.message)}).</p>`; }
@@ -562,7 +562,11 @@ async function loadAir(la, lo) {
 }
 
 /* ---------- comparar lugares ---------- */
-const CMP_VARS = [["temp_c", "Temperatura", (v) => `${nf1.format(v)} °C`], ["lluvia_mm", "Lluvia", (v) => `${nf1.format(v)} mm`], ["racha_kmh", "Racha", (v) => `${nf.format(v)} km/h`], ["nubes_pct", "Nubes", (v) => `${nf.format(v)} %`]];
+// Los valores llegan ya convertidos a la unidad de pantalla (KCV): estos formatos solo ponen la cifra y la etiqueta.
+const CMP_VARS = [["temp_c", "Temperatura", (v) => `${nf1.format(v)} ${U.temp}`], ["lluvia_mm", "Lluvia", (v) => `${(IMP ? new Intl.NumberFormat(LOC, { maximumFractionDigits: 2 }) : nf1).format(v)} ${U.lluvia}`], ["racha_kmh", "Racha", (v) => `${nf.format(v)} ${U.viento}`], ["nubes_pct", "Nubes", (v) => `${nf.format(v)} %`]];
+/** Conversión de pantalla por variable de la API (las que no salen, como % o hPa, se quedan igual). */
+const KCV = { temp_c: cv.temp, lluvia_mm: cv.lluvia, viento_kmh: cv.viento, racha_kmh: cv.viento, nieve_cm: cv.nieve, isocero_m: cv.altura };
+const kcv = (k) => (v) => (v == null ? v : (KCV[k] ? KCV[k](v) : v));
 let cmpVar = "temp_c";
 function cmpCandidates() {
   const m = new Map(), add = (name, lat, lon) => { if (lat == null) return; const k = favKey(lat, lon); if (!m.has(k)) m.set(k, { key: k, name, lat, lon }); };
@@ -614,18 +618,18 @@ function paintCompare(d) {
   const cell = (v, b, txt) => `<td class="num${b != null && v === b ? " best" : ""}">${txt}</td>`;
   $("#cmp-out").innerHTML = `${d.veredicto.length ? `<div class="card"><h3>En pocas palabras</h3><ul class="plain">${d.veredicto.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>` : ""}
     <div class="tablewrap" style="margin-top:14px"><table><thead><tr><th>48 h</th>${L.map((x, k) => `<th style="border-bottom:3px solid ${col[k]}">${esc(x.nombre)}</th>`).join("")}</tr></thead><tbody>
-      <tr><td>Ahora</td>${L.map((x) => `<td class="num">${f0v(x.ahora_c)} °C</td>`).join("")}</tr>
-      <tr><td>Mínima – máxima</td>${L.map((x) => cell(x.max_c, bTmax, `${f0v(x.min_c)} – ${f0v(x.max_c)} °C`)).join("")}</tr>
-      <tr><td>Lluvia acumulada</td>${L.map((x) => cell(x.lluvia_48h_mm, bRain, `${f1(x.lluvia_48h_mm)} mm`)).join("")}</tr>
-      <tr><td>Racha máxima</td>${L.map((x) => cell(x.racha_max_kmh, bGust, `${f0v(x.racha_max_kmh)} km/h`)).join("")}</tr>
+      <tr><td>Ahora</td>${L.map((x) => `<td class="num">${fmtTemp(x.ahora_c, true)}</td>`).join("")}</tr>
+      <tr><td>Mínima – máxima</td>${L.map((x) => cell(x.max_c, bTmax, `${fmtTemp(x.min_c).replace("°", "")} – ${fmtTemp(x.max_c, true)}`)).join("")}</tr>
+      <tr><td>Lluvia acumulada</td>${L.map((x) => cell(x.lluvia_48h_mm, bRain, `${fmtLluvia(x.lluvia_48h_mm)}`)).join("")}</tr>
+      <tr><td>Racha máxima</td>${L.map((x) => cell(x.racha_max_kmh, bGust, `${fmtViento(x.racha_max_kmh)}`)).join("")}</tr>
       <tr><td>Nubosidad media</td>${L.map((x) => `<td class="num">${f0v(x.nubes_media_pct)} %</td>`).join("")}</tr>
-      <tr><td>Altitud</td>${L.map((x) => `<td class="num">${f0v(x.elevacion_m)} m</td>`).join("")}</tr></tbody></table></div>
+      <tr><td>Altitud</td>${L.map((x) => `<td class="num">${fmtAltura(x.elevacion_m)}</td>`).join("")}</tr></tbody></table></div>
     <section class="sec"><div class="label">Superpuestos <span class="seg" role="group" aria-label="Variable">${CMP_VARS.map(([k, l]) => `<button type="button" data-cv="${k}" aria-pressed="${cmpVar === k}">${l}</button>`).join("")}</span></div>
       <div class="mchips">${L.map((x, k) => `<span class="mchip" style="--c:${col[k]}"><i></i>${esc(x.nombre)}</span>`).join("")}</div><div id="cmp-chart" class="chart"></div></section>
     <p class="empty" style="font-size:12px">En verde, el mejor valor de cada fila cuando la diferencia es apreciable. ${esc(d.nota)} <a href="#/forecast">Volver al inicio</a></p>`;
   const draw = () => {
     const [, , fmt] = CMP_VARS.find((v) => v[0] === cmpVar), n = Math.min(...L.map((x) => x.tiempo.length)), T = L[0].tiempo.slice(0, n).map((t) => ({ time: t }));
-    const series = L.map((x, k) => ({ id: String(k), label: x.nombre, color: col[k], vals: x.series[cmpVar].slice(0, n) }));
+    const series = L.map((x, k) => ({ id: String(k), label: x.nombre, color: col[k], vals: x.series[cmpVar].slice(0, n).map(kcv(cmpVar)) }));
     renderModels($("#cmp-chart"), T, series, T.map(() => null), axisFor, { fmt, zero: cmpVar !== "temp_c", noMean: true, when: (i) => `<b>${wd(T[i].time)} ${hh(T[i].time)}</b>`,
       lowLabel: cmpVar === "temp_c" ? "más frío" : "menor", highLabel: cmpVar === "temp_c" ? "más cálido" : "mayor" });
   };
@@ -647,12 +651,12 @@ function mountainCard(T, alt) {
   if (cape >= 1000) notes.push(pill(2, "Tormentas: evita crestas")); else if (cape >= 400) notes.push(pill(1, "Posibles tormentas por la tarde"));
   const cota = alt != null && isoMin != null ? (alt > isoMax ? "Estás por encima del isocero: precipitación en forma de nieve." : alt < isoMin - 300 ? "Toda la precipitación caerá como lluvia en este punto." : "Cerca del isocero: la lluvia puede cambiar a nieve.") : "";
   return `<div class="card"><div class="grid2">
-    <div><div class="kv"><span>Isocero</span><span class="num">${isoMin != null ? `${nf.format(isoMin)}–${nf.format(isoMax)} m` : "–"}</span></div>
-    <div class="kv"><span>Nieve acumulada</span><span class="num">${nf1.format(snow)} cm</span></div>
-    <div class="kv"><span>Sensación mínima (con viento)</span><span class="num">${tmin != null ? nf.format(Math.round(tmin)) + " °C" : "–"}</span></div></div>
-    <div><div class="kv"><span>Racha máxima</span><span class="num">${nf.format(Math.round(gust))} km/h</span></div>
+    <div><div class="kv"><span>Isocero</span><span class="num">${isoMin != null ? `${fmtAltura(isoMin, false)}–${fmtAltura(isoMax)}` : "–"}</span></div>
+    <div class="kv"><span>Nieve acumulada</span><span class="num">${fmtNieve(snow)}</span></div>
+    <div class="kv"><span>Sensación mínima (con viento)</span><span class="num">${tmin != null ? fmtTemp(tmin, true) : "–"}</span></div></div>
+    <div><div class="kv"><span>Racha máxima</span><span class="num">${fmtViento(gust)}</span></div>
     <div class="kv"><span>Energía de tormenta (CAPE)</span><span class="num">${nf.format(Math.round(cape))} J/kg</span></div>
-    <div class="kv"><span>Altitud del punto</span><span class="num">${alt != null ? nf.format(alt) + " m" : "–"}</span></div></div></div>
+    <div class="kv"><span>Altitud del punto</span><span class="num">${alt != null ? fmtAltura(alt) : "–"}</span></div></div></div>
     <div class="row" style="margin-top:10px;gap:8px">${notes.join("") || pill(0, "Sin alertas destacadas en estas 48 h")}</div>
     ${cota ? `<p class="empty" style="margin-top:8px">${cota}</p>` : ""}
     <p class="empty" style="margin-top:6px;font-size:12px">Sensación térmica por viento y frío (fórmula de enfriamiento). En alta montaña consulta el boletín de aludes y el aviso oficial.</p></div>`;
@@ -669,15 +673,15 @@ async function loadMar(la, lo) {
     sec.hidden = false;
     $("#marbox").innerHTML = `<div class="card"><div class="grid2"><div>
         <div class="kv"><span>Estado ahora</span><span><span class="pill lv${a.nivel}"><i></i>${esc(a.estado)}</span></span></div>
-        <div class="kv"><span>Ola</span><span class="num">${fnum(a.ola_m)} m · ${fnum(a.periodo_s, 0)} s</span></div>
+        <div class="kv"><span>Ola</span><span class="num">${fmtAltura(a.ola_m, true, 1)} · ${fnum(a.periodo_s, 0)} s</span></div>
         <div class="kv"><span>Viene del</span><span class="num">${a.dir != null ? `${compass(a.dir)} (${Math.round(a.dir)}°)` : "–"}</span></div></div><div>
-        <div class="kv"><span>Mar de fondo</span><span class="num">${fnum(a.fondo_m)} m · ${fnum(a.fondo_periodo_s, 0)} s</span></div>
-        <div class="kv"><span>Agua</span><span class="num">${a.agua_c != null ? nf1.format(a.agua_c) + " °C" : "–"}</span></div>
-        <div class="kv"><span>Máximo 48 h</span><span class="num">${fnum(pk.ola_m)} m <small>${esc(hh2(pk.hora))}</small> <span class="pill lv${pk.nivel}"><i></i>${esc(pk.estado)}</span></span></div></div></div></div>
+        <div class="kv"><span>Mar de fondo</span><span class="num">${fmtAltura(a.fondo_m, true, 1)} · ${fnum(a.fondo_periodo_s, 0)} s</span></div>
+        <div class="kv"><span>Agua</span><span class="num">${a.agua_c != null ? fmtTemp(a.agua_c, true, 1) : "–"}</span></div>
+        <div class="kv"><span>Máximo 48 h</span><span class="num">${fmtAltura(pk.ola_m, true, 1)} <small>${esc(hh2(pk.hora))}</small> <span class="pill lv${pk.nivel}"><i></i>${esc(pk.estado)}</span></span></div></div></div></div>
       <div id="marchart"></div><p class="empty" style="font-size:12px;margin-top:6px">${esc(m.nota)}</p>`;
     renderCharts($("#marchart"), H, [
-      { title: "Altura de ola", sub: "m · línea = ola, punteada = mar de fondo", draw: "wind", H: 150, ticks: 3, tickFmt: (v) => nf1.format(v), range: () => [0, Math.max(1, ...H.map((x) => x.ola_m ?? 0))], mean: (i) => H[i].fondo_m ?? 0, gust: (i) => H[i].ola_m ?? 0, dir: (i) => H[i].dir,
-        tip: (i) => `${hh2(H[i].hora)} · ola <b>${fnum(H[i].ola_m)} m</b> ${H[i].periodo_s != null ? `(${fnum(H[i].periodo_s, 0)} s)` : ""} · fondo ${fnum(H[i].fondo_m)} m · ${esc(H[i].estado || "")}` },
+      { title: "Altura de ola", sub: `${U.altura} · línea = ola, punteada = mar de fondo`, draw: "wind", H: 150, ticks: 3, tickFmt: (v) => nf1.format(v), range: () => [0, Math.max(1, ...H.map((x) => cv.altura(x.ola_m ?? 0)))], mean: (i) => cv.altura(H[i].fondo_m ?? 0), gust: (i) => cv.altura(H[i].ola_m ?? 0), dir: (i) => H[i].dir,
+        tip: (i) => `${hh2(H[i].hora)} · ola <b>${fmtAltura(H[i].ola_m, true, 1)}</b> ${H[i].periodo_s != null ? `(${fnum(H[i].periodo_s, 0)} s)` : ""} · fondo ${fmtAltura(H[i].fondo_m, true, 1)} · ${esc(H[i].estado || "")}` },
     ], axisFor);
   } catch { /* sin mar o fuente caída: la sección sigue oculta */ }
 }
@@ -697,19 +701,19 @@ async function refreshNow(btn) {
 
 /* Lo medido junto a lo previsto en la cabecera: «hace 12 min» y la diferencia con la media de los modelos. */
 const hace = (iso) => { const m = iso ? Math.round((Date.now() - new Date(iso)) / 60000) : NaN; return Number.isFinite(m) && m >= 0 ? ` (hace ${m < 90 ? `${Math.max(m, 1)} min` : `${Math.round(m / 60)} h`})` : ""; };
-const difModelo = (obs, mod) => { const d = Math.round((obs - mod) * 10) / 10; return mod == null || Math.abs(d) < 0.5 ? ", en línea con los modelos" : `, ${nf1.format(Math.abs(d))} °C ${d > 0 ? "más" : "menos"} que los modelos`; };
+const difModelo = (obs, mod) => { const d = Math.round((obs - mod) * 10) / 10; return mod == null || Math.abs(d) < 0.5 ? ", en línea con los modelos" : `, ${fmtDTemp(Math.abs(d))} ${d > 0 ? "más" : "menos"} que los modelos`; };
 
 /* ---------- contraste de modelos ---------- */
-const MFMT = { temp_c: (v) => `${nf1.format(v)} °C`, lluvia_mm: (v) => `${nf1.format(v)} mm`, viento_kmh: (v) => `${nf.format(v)} km/h`, racha_kmh: (v) => `${nf.format(v)} km/h`, nubes_pct: (v) => `${nf.format(v)} %` };
+const MFMT = { temp_c: CMP_VARS[0][2], lluvia_mm: CMP_VARS[1][2], viento_kmh: (v) => `${nf.format(v)} ${U.viento}`, racha_kmh: CMP_VARS[2][2], nubes_pct: CMP_VARS[3][2] };
 function drawModels(c) {
   const host = $("#mchart"); if (!host) return;
   const pm = c.por_modelo?.[mvar];
   if (!pm) { host.innerHTML = ""; return; }
   const T = c.tramos.slice(0, horizon), ids = Object.keys(pm);
-  const series = ids.map((id, k) => ({ id, label: MODEL_NAMES[id] || id, color: MODEL_COLORS[k % MODEL_COLORS.length], vals: pm[id].slice(0, horizon) }));
-  const mean = T.map((x) => x[mvar]?.mean ?? null);
+  const series = ids.map((id, k) => ({ id, label: MODEL_NAMES[id] || id, color: MODEL_COLORS[k % MODEL_COLORS.length], vals: pm[id].slice(0, horizon).map(kcv(mvar)) }));
+  const mean = T.map((x) => kcv(mvar)(x[mvar]?.mean ?? null));
   const spread = T.map((_, i) => { const v = series.map((s) => s.vals[i]).filter((x) => x != null); return v.length > 1 ? Math.max(...v) - Math.min(...v) : null; }).filter((x) => x != null);
-  const sp = spread.length ? avg(spread) : null, unit = { temp_c: "°C", lluvia_mm: "mm", viento_kmh: "km/h", racha_kmh: "km/h", nubes_pct: "%" }[mvar];
+  const sp = spread.length ? avg(spread) : null, unit = { temp_c: U.temp, lluvia_mm: U.lluvia, viento_kmh: U.viento, racha_kmh: U.viento, nubes_pct: "%" }[mvar];
   $("#mnote").textContent = sp == null ? "" : `${ids.length} modelos en esta variable. Discrepancia media entre el más bajo y el más alto: ${nf1.format(sp)} ${unit}. Cuanto más separadas las líneas, menos fiable el pronóstico.`;
   $("#mchips").innerHTML = series.map((s) => `<button type="button" class="mchip" data-m="${s.id}" style="--c:${s.color}" aria-pressed="${!hiddenModels.has(s.id)}"><i></i>${esc(s.label)}</button>`).join("");
   $$(".mchip", ctx.colb).forEach((b) => b.addEventListener("click", () => { hiddenModels.has(b.dataset.m) ? hiddenModels.delete(b.dataset.m) : hiddenModels.add(b.dataset.m); drawModels(c); }));
@@ -720,23 +724,23 @@ function drawModels(c) {
 let dayZoom = null;
 const dayZoomBtns = (dias) => `<button type="button" data-z="" aria-pressed="true">Todo</button>${dias.slice(0, 5).map((x) => `<button type="button" data-z="${esc(x.fecha)}" aria-pressed="false">${esc(wd(x.fecha))}</button>`).join("")}`;
 function drawCharts(all, mountain) {
-  const T = (dayZoom ? all.filter((x) => x.time.slice(0, 10) === dayZoom) : all.slice(0, horizon)), g = (k, f = "mean") => (i) => T[i][k]?.[f] ?? 0, hasSnow = T.some((x) => (x.nieve_cm?.mean ?? 0) > 0.05);
+  const T = (dayZoom ? all.filter((x) => x.time.slice(0, 10) === dayZoom) : all.slice(0, horizon)), g = (k, f = "mean") => (i) => kcv(k)(T[i][k]?.[f] ?? 0), hasSnow = T.some((x) => (x.nieve_cm?.mean ?? 0) > 0.05);
   renderStrip($("#strip"), T, [
-    { label: "Temp °C", val: (i) => T[i].temp_c?.mean, color: (v) => ramp(SCALES.temp, v), text: (v) => t0(v) },
-    { label: "Lluvia mm", val: (i) => T[i].lluvia_mm?.mean, color: (v) => ramp(SCALES.rain, v), text: (v) => (v < 0.05 ? "" : nf1.format(v)), ink: (v) => (v > 3 ? "#fff" : "#14191f") },
-    { label: "Viento", val: (i) => T[i].viento_kmh?.mean, color: (v) => ramp(SCALES.wind, v), text: (v) => nf.format(v), ink: (v) => (v > 65 ? "#fff" : "#14191f") },
+    { label: `Temp ${U.temp}`, val: (i) => T[i].temp_c?.mean, color: (v) => ramp(SCALES.temp, v), text: (v) => t0(cv.temp(v)) },
+    { label: `Lluvia ${U.lluvia}`, val: (i) => T[i].lluvia_mm?.mean, color: (v) => ramp(SCALES.rain, v), text: (v) => (v < 0.05 ? "" : fmtLluvia(v, false)), ink: (v) => (v > 3 ? "#fff" : "#14191f") },
+    { label: "Viento", val: (i) => T[i].viento_kmh?.mean, color: (v) => ramp(SCALES.wind, v), text: (v) => fmtViento(v, false), ink: (v) => (v > 65 ? "#fff" : "#14191f") },
     { label: "Nubes %", val: (i) => T[i].nubes_pct?.mean, color: (v) => ramp(SCALES.cloud, v), text: (v) => nf.format(v) },
   ], axisFor);
   const defs = [
-    { title: "Temperatura", sub: "°C · banda = rango entre modelos", draw: "band", unit: "°", H: 170, range: () => [Math.min(...T.map((x) => x.temp_c.min)), Math.max(...T.map((x) => x.temp_c.max))],
-      mean: g("temp_c"), min: g("temp_c", "min"), max: g("temp_c", "max"), tip: (i) => `${wd(T[i].time)} ${hh(T[i].time)} · <b>${t0(T[i].temp_c.mean)} °C</b> (${t0(T[i].temp_c.min)} a ${t0(T[i].temp_c.max)})` },
-    { title: "Precipitación", sub: "mm por tramo de 3 h", draw: "bars", H: 115, ticks: 2, range: () => [0, Math.max(2, ...T.map((x) => x.lluvia_mm?.mean ?? 0))], mean: g("lluvia_mm"), tip: (i) => `${wd(T[i].time)} ${hh(T[i].time)} · <b>${nf1.format(T[i].lluvia_mm?.mean ?? 0)} mm</b>` },
-    ...(hasSnow ? [{ title: "Nieve", sub: "cm por tramo de 3 h", draw: "bars", cls: "bar snow", H: 100, ticks: 2, range: () => [0, Math.max(1, ...T.map((x) => x.nieve_cm?.mean ?? 0))], mean: g("nieve_cm"), tip: (i) => `${wd(T[i].time)} ${hh(T[i].time)} · <b>${nf1.format(T[i].nieve_cm?.mean ?? 0)} cm</b>` }] : []),
-    { title: "Viento y rachas", sub: "km/h", draw: "wind", H: 160, range: () => [0, Math.max(20, ...T.map((x) => x.racha_kmh?.max ?? 0))], mean: g("viento_kmh"), gust: g("racha_kmh", "max"), dir: (i) => T[i].viento_dir,
-      tip: (i) => `${wd(T[i].time)} ${hh(T[i].time)} · <b>${t0(T[i].viento_kmh?.mean)}</b> km/h ${T[i].viento_dir_txt || ""} · racha <b>${t0(T[i].racha_kmh?.max)}</b>` },
+    { title: "Temperatura", sub: `${U.temp} · banda = rango entre modelos`, draw: "band", unit: "°", H: 170, range: () => [cv.temp(Math.min(...T.map((x) => x.temp_c.min))), cv.temp(Math.max(...T.map((x) => x.temp_c.max)))],
+      mean: g("temp_c"), min: g("temp_c", "min"), max: g("temp_c", "max"), tip: (i) => `${wd(T[i].time)} ${hh(T[i].time)} · <b>${fmtTemp(T[i].temp_c.mean, true)}</b> (${fmtTemp(T[i].temp_c.min).replace("°", "")} a ${fmtTemp(T[i].temp_c.max).replace("°", "")})` },
+    { title: "Precipitación", sub: `${U.lluvia} por tramo de 3 h`, draw: "bars", H: 115, ticks: 2, range: () => [0, cv.lluvia(Math.max(2, ...T.map((x) => x.lluvia_mm?.mean ?? 0)))], mean: g("lluvia_mm"), tip: (i) => `${wd(T[i].time)} ${hh(T[i].time)} · <b>${fmtLluvia(T[i].lluvia_mm?.mean ?? 0)}</b>` },
+    ...(hasSnow ? [{ title: "Nieve", sub: `${U.nieve} por tramo de 3 h`, draw: "bars", cls: "bar snow", H: 100, ticks: 2, range: () => [0, cv.nieve(Math.max(1, ...T.map((x) => x.nieve_cm?.mean ?? 0)))], mean: g("nieve_cm"), tip: (i) => `${wd(T[i].time)} ${hh(T[i].time)} · <b>${fmtNieve(T[i].nieve_cm?.mean ?? 0)}</b>` }] : []),
+    { title: "Viento y rachas", sub: U.viento, draw: "wind", H: 160, range: () => [0, cv.viento(Math.max(20, ...T.map((x) => x.racha_kmh?.max ?? 0)))], mean: g("viento_kmh"), gust: g("racha_kmh", "max"), dir: (i) => T[i].viento_dir,
+      tip: (i) => `${wd(T[i].time)} ${hh(T[i].time)} · <b>${fmtViento(T[i].viento_kmh?.mean, false)}</b> ${U.viento} ${T[i].viento_dir_txt || ""} · racha <b>${fmtViento(T[i].racha_kmh?.max, false)}</b>` },
     { title: "Nubosidad", sub: "%", draw: "area", H: 110, ticks: 2, range: () => [0, 100], mean: g("nubes_pct"), tip: (i) => `${wd(T[i].time)} ${hh(T[i].time)} · <b>${t0(T[i].nubes_pct?.mean)}%</b>` },
     ...(T.some((x) => x.presion_hpa) ? [{ title: "Presión", sub: "hPa", draw: "line", H: 120, ticks: 3, range: () => { const v = T.map((x) => x.presion_hpa?.mean).filter(Boolean); return [Math.min(...v) - 2, Math.max(...v) + 2]; }, mean: g("presion_hpa"), tip: (i) => `${wd(T[i].time)} ${hh(T[i].time)} · <b>${t0(T[i].presion_hpa?.mean)} hPa</b>` }] : []),
-    ...(mountain && T.some((x) => x.isocero_m) ? [{ title: "Isocero", sub: "m · altitud de la isoterma 0 °C", draw: "line", H: 120, ticks: 3, range: () => { const v = T.map((x) => x.isocero_m?.mean).filter((x) => x != null); return [Math.min(...v) - 100, Math.max(...v) + 100]; }, mean: g("isocero_m"), tip: (i) => `${wd(T[i].time)} ${hh(T[i].time)} · <b>${nf.format(T[i].isocero_m?.mean)} m</b>` }] : []),
+    ...(mountain && T.some((x) => x.isocero_m) ? [{ title: "Isocero", sub: IMP ? "ft · altitud de la isoterma 32 °F" : "m · altitud de la isoterma 0 °C", draw: "line", H: 120, ticks: 3, range: () => { const v = T.map((x) => cv.altura(x.isocero_m?.mean)).filter((x) => x != null); return [Math.min(...v) - (IMP ? 300 : 100), Math.max(...v) + (IMP ? 300 : 100)]; }, mean: g("isocero_m"), tip: (i) => `${wd(T[i].time)} ${hh(T[i].time)} · <b>${fmtAltura(T[i].isocero_m?.mean)}</b>` }] : []),
   ];
   renderCharts($("#charts"), T, defs, axisFor);
 }
@@ -767,8 +771,8 @@ async function home(keepPane = false) {
   </div>`;
   hoy.paint(ctx, at, atName, atHref, () => my === req && !!$("#hoy-brief"), MODEL_NAMES);
   loadInsights(at, my);
-  const pcards = (list) => list.map((x) => { const r = riskOf(x.snap); return `<button class="prow" type="button" data-go="${esc(x.go)}"><span class="pr-n"><b>${esc(x.name)}</b><span>${esc(x.area)}${x.snap ? ` · racha ${x.snap.gust_kmh} km/h · ${nf1.format(x.snap.rain_24h_mm)} mm` : ""}</span></span>
-      ${x.snap ? sparkline(x.snap.spark, 80, 28) : "<span></span>"}<span class="pr-t num">${x.snap ? t0(x.snap.temp_c) + "°" : "–"}</span>${r && r[0] ? `<span class="pill lv${r[0]}"><i></i>${r[1]}</span>` : ""}</button>`; }).join("");
+  const pcards = (list) => list.map((x) => { const r = riskOf(x.snap); return `<button class="prow" type="button" data-go="${esc(x.go)}"><span class="pr-n"><b>${esc(x.name)}</b><span>${esc(x.area)}${x.snap ? ` · racha ${fmtViento(x.snap.gust_kmh)} · ${fmtLluvia(x.snap.rain_24h_mm)}` : ""}</span></span>
+      ${x.snap ? sparkline(x.snap.spark, 80, 28) : "<span></span>"}<span class="pr-t num">${x.snap ? fmtTemp(x.snap.temp_c) : "–"}</span>${r && r[0] ? `<span class="pill lv${r[0]}"><i></i>${r[1]}</span>` : ""}</button>`; }).join("");
   const q0 = getQth(), mineCard = q0?.lat != null ? [{ go: qthHash(q0), name: qthLabel(q0), area: q0.detalle || "Mi ubicación", snap: snaps.__home }] : [];
   const all = [...mineCard, ...places.map((p) => ({ go: `#/forecast/${p.slug}`, name: p.name, area: p.area, snap: p.now })), ...sortedFavs().map((f) => ({ go: favHash(f), name: f.name, area: f.sub || "Mi lugar", snap: snaps[f.key] }))];
   const cta = q0?.lat != null ? "" : `<button class="prow cta" type="button" data-loc="go"><span class="pr-n"><b>${icon("pin", 15)} Usar mi ubicación</b><span>Para ver aquí el tiempo de donde estás.</span></span></button>`;

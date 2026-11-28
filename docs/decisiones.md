@@ -61,3 +61,14 @@ llevan cifras o un motivo técnico detrás); `tests/test_errores_en.py` falla si
 La lectura de IA de `/api/forecast/ai` se pide en el idioma de la interfaz y su caché lleva el idioma en la clave (lugar, configuración de IA,
 idioma): nunca se sirve la española a quien pide inglés ni al revés. Las guías de Aprende tienen versión inglesa en `web/js/learn-data-en.js`
 (mismos ids y grupos que `learn-data.js`); si faltara una, se muestra la española con `lang="es"` y un aviso.
+
+## Unidades imperiales solo de pantalla (28-nov-2026)
+Ajustes → Cuenta → Unidades (`mg-unidades` en localStorage: métricas, imperiales o automático = imperiales si la interfaz está en inglés y
+el navegador en en-US). Solo cambia lo que se ve: la API, lo guardado, los umbrales, los niveles de riesgo y las entradas de los formularios
+(p. ej. umbrales de Avisos) siguen en métricas. Los formateadores viven en `web/js/util.js` (`fmtTemp`, `fmtViento`, `fmtLluvia`, `fmtNieve`,
+`fmtAltura`, `fmtDist`, `cv.*` para gráficos). Los textos de reglas del backend («Rachas de 60 km/h», «Cota de nieve (1500 m)…») se
+convierten en el front con `fmtTxt`, de forma conservadora (no toca «2 m/70 cm» ni notas de método), en vez de un parámetro en
+`textos_en`: así no cambia el contrato de la API ni la caché del service worker. Migrado: Hoy, Lugar/previsión (gráficos, tablas, montaña,
+mar, comparar, modelos), Rutas y tarjetas del chat. Siguen en métricas a propósito: Radio/APRS/propagación (distancias de radio en km,
+como es habitual en radioafición), Avisos (los umbrales se escriben en métricas), Quién acierta más y Aprende. La presión sigue en hPa y las
+rutas por mar en nudos y millas náuticas.

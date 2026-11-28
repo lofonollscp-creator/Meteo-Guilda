@@ -1,4 +1,4 @@
-import { $, $$, api, esc, nf, nf1, t0, LS, debounce, fmtMin, fmtDT, distKm, compass, LOC, t } from "./util.js";
+import { $, $$, api, esc, nf, nf1, t0, LS, debounce, fmtMin, fmtDT, distKm, compass, LOC, t, U, cv, IMP, fmtTemp, fmtViento, fmtLluvia, fmtAltura, fmtDist, fmtTxt } from "./util.js";
 import { renderCharts, renderProfile } from "./charts.js";
 import { icon } from "./icons.js";
 import { seal } from "./hoy.js";
@@ -76,7 +76,7 @@ function wireSearch(inp) {
     const t = inp.value.trim(); if (t.length < 2) { box.hidden = true; return; }
     try {
       const r = await api(`/api/search?q=${encodeURIComponent(t)}`);
-      box.innerHTML = r.length ? r.map((x, k) => `<button class="r" type="button" data-k="${k}"><span class="grow"><b>${esc(x.name)}</b><small>${esc([x.admin1, x.country].filter(Boolean).join(" · "))}${x.ele != null ? ` · ${nf.format(x.ele)} m` : ""}</small></span></button>`).join("") : '<div class="r-head">Sin resultados</div>';
+      box.innerHTML = r.length ? r.map((x, k) => `<button class="r" type="button" data-k="${k}"><span class="grow"><b>${esc(x.name)}</b><small>${esc([x.admin1, x.country].filter(Boolean).join(" · "))}${x.ele != null ? ` · ${fmtAltura(x.ele)}` : ""}</small></span></button>`).join("") : '<div class="r-head">Sin resultados</div>';
       box.hidden = false;
       box._r = r;
     } catch (e) { box.innerHTML = `<div class="r-head">${esc(e.message)}</div>`; box.hidden = false; }
@@ -190,8 +190,8 @@ function tramosHTML(t) {
   const mv = t.mejor_ventana;
   return `<section class="sec"><div class="label">Semáforo por tramos <em>${{ monte: "monte", carretera: "carretera", mar: "mar" }[t.perfil]} · reglas, no IA</em></div>
     <div class="badges">${lvn(t.nivel)}${mv ? `<span class="badge">Mejor salida: ${esc(fmtDT(mv.salida))} (${LV[mv.nivel].toLowerCase()})</span>` : ""}</div>
-    ${t.tramos_criticos?.length ? `<p class="empty">Tramos a vigilar: ${t.tramos_criticos.map(esc).join(" · ")}</p>` : ""}
-    <div class="tl">${t.tramos.map((x) => `<div class="tl-row"><span class="t">${x.desde ? timeOf(x.desde) : ""}</span><span class="lv lv${x.nivel}" title="${esc(x.texto)}"></span><div><div class="w">Tramo ${x.n} · km ${nf1.format(x.desde_km)}–${nf1.format(x.hasta_km)}${x.cota_m && x.cota_m[0] != null ? ` · ${nf.format(x.cota_m[0])}–${nf.format(x.cota_m[1])} m` : ""}</div><div class="why">${x.motivos.length ? esc(x.motivos.join(" · ")) : "Sin incidencias"}</div></div></div>`).join("")}</div>
+    ${t.tramos_criticos?.length ? `<p class="empty">Tramos a vigilar: ${t.tramos_criticos.map((x) => esc(fmtTxt(x))).join(" · ")}</p>` : ""}
+    <div class="tl">${t.tramos.map((x) => `<div class="tl-row"><span class="t">${x.desde ? timeOf(x.desde) : ""}</span><span class="lv lv${x.nivel}" title="${esc(fmtTxt(x.texto))}"></span><div><div class="w">Tramo ${x.n} · ${U.dist} ${fmtDist(x.desde_km, false)}–${fmtDist(x.hasta_km, false)}${x.cota_m && x.cota_m[0] != null ? ` · ${fmtAltura(x.cota_m[0], false)}–${fmtAltura(x.cota_m[1])}` : ""}</div><div class="why">${x.motivos.length ? esc(x.motivos.map(fmtTxt).join(" · ")) : "Sin incidencias"}</div></div></div>`).join("")}</div>
     ${t.equipo?.length ? `<div class="cols" style="margin-top:12px"><div><h3>Equipo sugerido</h3><ul>${t.equipo.map((e) => `<li>${esc(e)}</li>`).join("")}</ul></div></div>` : ""}</section>`;
 }
 function paintSea() {
@@ -200,7 +200,7 @@ function paintSea() {
     <div class="d-actions"><button class="btn ghost sm" id="rt-save" type="button">${icon("plus", 14)} Guardar ruta</button></div></div>
     ${r.sin_datos_de_oleaje ? '<p class="empty">Sin datos de oleaje en estos puntos (¿tierra adentro?): el semáforo solo usa el viento.</p>' : ""}
     ${tramosHTML(r)}
-    <section class="sec"><div class="label">Mejores ventanas de salida <em>próximas 36 h</em></div>${r.ventanas?.length ? `<div class="windows">${r.ventanas.map((w) => `<button class="win" type="button" data-dep="${esc(w.salida)}"><span class="pill lv${w.nivel}"><i></i>${LV[w.nivel]}</span><b>${esc(fmtDT(w.salida))}</b><small>${w.motivos.length ? esc(w.motivos.slice(0, 2).join(" · ")) : "Sin incidencias previstas"}</small></button>`).join("")}</div>` : '<p class="empty">Sin datos suficientes.</p>'}</section>
+    <section class="sec"><div class="label">Mejores ventanas de salida <em>próximas 36 h</em></div>${r.ventanas?.length ? `<div class="windows">${r.ventanas.map((w) => `<button class="win" type="button" data-dep="${esc(w.salida)}"><span class="pill lv${w.nivel}"><i></i>${LV[w.nivel]}</span><b>${esc(fmtDT(w.salida))}</b><small>${w.motivos.length ? esc(w.motivos.slice(0, 2).map(fmtTxt).join(" · ")) : "Sin incidencias previstas"}</small></button>`).join("")}</div>` : '<p class="empty">Sin datos suficientes.</p>'}</section>
     <div class="warn-note"><svg viewBox="0 0 24 24"><path d="M12 3 2.5 20h19L12 3Z"/><path d="M12 10v4.5M12 17.5v.01"/></svg><span>${esc(r.nota || "")}</span></div>`;
   $$("[data-dep]", ctx.colb).forEach((b) => b.addEventListener("click", () => { depart = localInput(new Date(b.dataset.dep)); paintForm(); calc(); }));
   $("#rt-save")?.addEventListener("click", saveRoute);
@@ -209,17 +209,17 @@ function paintResult() {
   if (result.modo === "sea") return paintSea();
   const r = result, S = r.muestras, ok = r.nivel_global != null;
   const eta = ok ? timeOf(new Date(new Date(r.salida).getTime() + r.duracion_min * 60000).toISOString()) : "–";
-  const win = (w) => `<button class="win" type="button" data-dep="${esc(w.salida)}" aria-pressed="${w.salida.slice(0, 13) === (r.salida || "").slice(0, 13)}"><span class="pill lv${w.nivel}"><i></i>${LV[w.nivel]}</span><b>${esc(fmtDT(w.salida))}</b><small>${w.motivos.length ? esc(w.motivos.slice(0, 2).join(" · ")) : "Sin incidencias previstas"}</small></button>`;
+  const win = (w) => `<button class="win" type="button" data-dep="${esc(w.salida)}" aria-pressed="${w.salida.slice(0, 13) === (r.salida || "").slice(0, 13)}"><span class="pill lv${w.nivel}"><i></i>${LV[w.nivel]}</span><b>${esc(fmtDT(w.salida))}</b><small>${w.motivos.length ? esc(w.motivos.slice(0, 2).map(fmtTxt).join(" · ")) : "Sin incidencias previstas"}</small></button>`;
   const L = r.lectura;
   ctx.colb.innerHTML = `
-  <div class="d-head"><div><h1>${r.modo === "foot" ? "Ruta a pie" : "Ruta en coche"} · ${nf1.format(r.distancia_km)} km</h1><p>Salida ${esc(fmtDT(r.salida))} · llegada ${eta}</p></div>
+  <div class="d-head"><div><h1>${r.modo === "foot" ? "Ruta a pie" : "Ruta en coche"} · ${fmtDist(r.distancia_km)}</h1><p>Salida ${esc(fmtDT(r.salida))} · llegada ${eta}</p></div>
     <div class="d-actions">${gpx ? "" : `<button class="btn ghost sm" id="rt-save" type="button">${icon("plus", 14)} Guardar ruta</button>`}<button class="btn ghost sm" id="gpx-dl" type="button">${icon("download", 14)} Descargar GPX</button></div></div>
   <div class="summary" style="margin-top:16px">
-    <div class="stat"><span class="lbl">Distancia</span><span class="num">${nf1.format(r.distancia_km)}<small>km</small></span></div>
+    <div class="stat"><span class="lbl">Distancia</span><span class="num">${fmtDist(r.distancia_km, false)}<small>${U.dist}</small></span></div>
     <div class="stat"><span class="lbl">Duración</span><span class="num" style="font-size:17px">${fmtMin(r.duracion_min)}</span></div>
-    ${r.ascenso_m || r.descenso_m ? `<div class="stat"><span class="lbl">Ascenso</span><span class="num">+${nf.format(r.ascenso_m)}<small>m</small></span></div><div class="stat"><span class="lbl">Descenso</span><span class="num">−${nf.format(r.descenso_m)}<small>m</small></span></div>` : ""}
+    ${r.ascenso_m || r.descenso_m ? `<div class="stat"><span class="lbl">Ascenso</span><span class="num">+${fmtAltura(r.ascenso_m, false)}<small>${U.altura}</small></span></div><div class="stat"><span class="lbl">Descenso</span><span class="num">−${fmtAltura(r.descenso_m, false)}<small>${U.altura}</small></span></div>` : ""}
   </div>
-  ${r.modo === "foot" ? '<p class="empty" style="margin-top:-6px">Duración a pie: 5 km/h + 1 h por cada 600 m de ascenso (regla de Naismith); el tuyo puede variar.</p>' : ""}
+  ${r.modo === "foot" ? `<p class="empty" style="margin-top:-6px">${IMP ? "Duración a pie: unas 3 mph + 1 h por cada 2000 ft de ascenso (regla de Naismith); el tuyo puede variar." : "Duración a pie: 5 km/h + 1 h por cada 600 m de ascenso (regla de Naismith); el tuyo puede variar."}</p>` : ""}
 
   <section class="sec rt-read" aria-label="Lectura de la ruta">
     ${seal(L ? "Lectura de IA" : "Lectura de la ruta", r.salida_por_tramos?.disponible ? null : null, L ? `${(L.modelo_ia || "").split("/").pop().replace(":free", "")} · datos a la hora de paso` : "semáforo por reglas sobre la media de modelos")}
@@ -238,11 +238,11 @@ function paintResult() {
 
 
   <section class="sec"><div class="label">Punto a punto <em>hora de paso estimada</em></div><div class="tl">
-    ${ok ? S.map((s) => `<div class="tl-row"><span class="t">${timeOf(s.t)}</span><span class="lv lv${s.nivel}" title="${LV[s.nivel]}"></span><div><div class="w">km ${nf1.format(s.d_km)}${s.ele != null ? ` · ${nf.format(s.ele)} m` : ""} · ${t0(s.meteo.temp_c)}° · ${s.meteo.viento_kmh} km/h (racha ${s.meteo.racha_kmh}) ${s.meteo.viento_dir != null ? compass(s.meteo.viento_dir) : ""} · ${nf1.format(s.meteo.lluvia_mm)} mm</div>
-      <div class="why">${s.motivos.length ? esc(s.motivos.join(" · ")) : "Sin incidencias"}</div></div></div>`).join("") : '<p class="empty">La hora de salida queda fuera de los datos disponibles (máx. 72 h).</p>'}</div></section>
+    ${ok ? S.map((s) => `<div class="tl-row"><span class="t">${timeOf(s.t)}</span><span class="lv lv${s.nivel}" title="${LV[s.nivel]}"></span><div><div class="w">${U.dist} ${fmtDist(s.d_km, false)}${s.ele != null ? ` · ${fmtAltura(s.ele)}` : ""} · ${fmtTemp(s.meteo.temp_c)} · ${fmtViento(s.meteo.viento_kmh)} (racha ${fmtViento(s.meteo.racha_kmh, false)}) ${s.meteo.viento_dir != null ? compass(s.meteo.viento_dir) : ""} · ${fmtLluvia(s.meteo.lluvia_mm)}</div>
+      <div class="why">${s.motivos.length ? esc(s.motivos.map(fmtTxt).join(" · ")) : "Sin incidencias"}</div></div></div>`).join("") : '<p class="empty">La hora de salida queda fuera de los datos disponibles (máx. 72 h).</p>'}</div></section>
 
-  <section class="sec"><div class="label">Balizas meteo junto al recorrido <em>APRS, ≤ 5 km</em></div>
-    ${r.balizas?.length ? `<div class="tablewrap"><table><thead><tr><th>Estación</th><th>Dist.</th><th>°C</th><th>Viento</th><th>Racha</th></tr></thead><tbody>${r.balizas.map((b) => `<tr><td>${esc(b.id)}</td><td class="num">${b.dist_km} km</td><td class="num">${b.temp_c != null ? nf1.format(b.temp_c) : "–"}</td><td class="num">${b.viento_kmh ?? "–"}</td><td class="num">${b.racha_kmh ?? "–"}</td></tr>`).join("")}</tbody></table></div>` : '<p class="empty">No hay balizas con datos recientes cerca del recorrido.</p>'}</section>
+  <section class="sec"><div class="label">Balizas meteo junto al recorrido <em>${IMP ? "APRS, ≤ 3 mi" : "APRS, ≤ 5 km"}</em></div>
+    ${r.balizas?.length ? `<div class="tablewrap"><table><thead><tr><th>Estación</th><th>Dist.</th><th>${U.temp}</th><th>Viento</th><th>Racha</th></tr></thead><tbody>${r.balizas.map((b) => `<tr><td>${esc(b.id)}</td><td class="num">${fmtDist(b.dist_km)}</td><td class="num">${fmtTemp(b.temp_c, false, 1).replace("°", "")}</td><td class="num">${fmtViento(b.viento_kmh, false)}</td><td class="num">${fmtViento(b.racha_kmh, false)}</td></tr>`).join("")}</tbody></table></div>` : '<p class="empty">No hay balizas con datos recientes cerca del recorrido.</p>'}</section>
 
   <section class="sec"><div class="label">Cobertura de repetidores <em>estimada por línea de vista</em></div>
     ${r.repetidores?.length ? r.repetidores.map((x) => `<div class="rep"><span class="f">${x.freq_mhz.toFixed(3)} MHz</span><span><span class="tag ok">${Math.round(x.pct)}% del recorrido</span></span><span class="meta">${esc(x.callsign || x.name)} · ${esc(x.mode)}${x.tone_hz ? ` · ${x.tone_hz} Hz` : ""}${x.shift_khz ? ` · ${x.shift_khz > 0 ? "+" : ""}${x.shift_khz} kHz` : ""}</span></div>`).join("") : '<p class="empty">Sin repetidores con cobertura calculada en este recorrido. Útil en montaña: <a href="#/radio/repetidores">consulta la sección Radio</a>.</p>'}</section>`;
@@ -252,12 +252,12 @@ function paintResult() {
   $("#gpx-dl").addEventListener("click", () => { const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(new Blob([gpxOf(r)], { type: "application/gpx+xml" })), download: "meteoguilda-ruta.gpx" }); a.click(); URL.revokeObjectURL(a.href); });
   renderProfile($("#profile"), r, hover);
   if (ok) {
-    const f = (k) => (i) => S[i].meteo[k] ?? 0, step = S.length > 8 ? 2 : 1;
-    const axis = (items) => items.map((s, i) => ({ i, label: `${nf1.format(s.d_km)}`, major: false })).filter((a) => a.i % step === 0);
+    const CV = { temp_c: cv.temp, viento_kmh: cv.viento, racha_kmh: cv.viento, lluvia_mm: cv.lluvia }, f = (k) => (i) => CV[k](S[i].meteo[k] ?? 0), step = S.length > 8 ? 2 : 1;
+    const axis = (items) => items.map((s, i) => ({ i, label: fmtDist(s.d_km, false), major: false })).filter((a) => a.i % step === 0);
     renderCharts($("#meteo"), S, [
-      { title: "Temperatura en ruta", sub: "°C · km", draw: "line", H: 120, ticks: 3, range: (it) => [Math.min(...it.map((s) => s.meteo.temp_c)) - 1, Math.max(...it.map((s) => s.meteo.temp_c)) + 1], mean: f("temp_c"), tip: (i) => `km ${nf1.format(S[i].d_km)} · <b>${t0(S[i].meteo.temp_c)} °C</b>` },
-      { title: "Viento y rachas en ruta", sub: "km/h", draw: "wind", H: 140, range: (it) => [0, Math.max(20, ...it.map((s) => s.meteo.racha_kmh))], mean: f("viento_kmh"), gust: f("racha_kmh"), dir: (i) => S[i].meteo.viento_dir, tip: (i) => `km ${nf1.format(S[i].d_km)} · <b>${S[i].meteo.viento_kmh}</b> km/h · racha <b>${S[i].meteo.racha_kmh}</b>` },
-      { title: "Lluvia en ruta", sub: "mm/h", draw: "bars", H: 100, ticks: 2, range: (it) => [0, Math.max(2, ...it.map((s) => s.meteo.lluvia_mm))], mean: f("lluvia_mm"), tip: (i) => `km ${nf1.format(S[i].d_km)} · <b>${nf1.format(S[i].meteo.lluvia_mm)} mm/h</b>` },
+      { title: "Temperatura en ruta", sub: `${U.temp} · ${U.dist}`, draw: "line", H: 120, ticks: 3, range: (it) => [cv.temp(Math.min(...it.map((s) => s.meteo.temp_c))) - 1, cv.temp(Math.max(...it.map((s) => s.meteo.temp_c))) + 1], mean: f("temp_c"), tip: (i) => `${U.dist} ${fmtDist(S[i].d_km, false)} · <b>${fmtTemp(S[i].meteo.temp_c, true)}</b>` },
+      { title: "Viento y rachas en ruta", sub: U.viento, draw: "wind", H: 140, range: (it) => [0, cv.viento(Math.max(20, ...it.map((s) => s.meteo.racha_kmh)))], mean: f("viento_kmh"), gust: f("racha_kmh"), dir: (i) => S[i].meteo.viento_dir, tip: (i) => `${U.dist} ${fmtDist(S[i].d_km, false)} · <b>${fmtViento(S[i].meteo.viento_kmh, false)}</b> ${U.viento} · racha <b>${fmtViento(S[i].meteo.racha_kmh, false)}</b>` },
+      { title: "Lluvia en ruta", sub: `${U.lluvia}/h`, draw: "bars", H: 100, ticks: 2, range: (it) => [0, cv.lluvia(Math.max(2, ...it.map((s) => s.meteo.lluvia_mm)))], mean: f("lluvia_mm"), tip: (i) => `${U.dist} ${fmtDist(S[i].d_km, false)} · <b>${fmtLluvia(S[i].meteo.lluvia_mm)}/h</b>` },
     ], axis, hover && ((i) => hover(i == null ? null : S[i].d_km)));
   }
 }

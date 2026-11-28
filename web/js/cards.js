@@ -1,5 +1,5 @@
 // Tarjetas de datos del asistente: previsión (con gráfico por pestañas y cursor), ruta, contraste con estaciones y acciones (guardar lugar, Mi ubicación).
-import { api, esc, LS, toLocator, LOC } from "./util.js";
+import { api, esc, LS, toLocator, LOC, U, cv, IMP, fmtTemp, fmtViento, fmtLluvia, fmtAltura, fmtDist, fmtTxt } from "./util.js";
 import { icon } from "./icons.js";
 import { setQth } from "./qth.js";
 import { pushSettings } from "./sync.js";
@@ -8,17 +8,18 @@ import { programarPaso } from "./recordatorio.js";
 
 const rd = (v) => (v == null || isNaN(v) ? "–" : Math.round(v));
 const NIVEL = ["Favorable", "Precaución", "Desaconsejable"];
-const PLOT = { temp: ["Temperatura", "°", "serie"], lluvia: ["Lluvia", " mm", "lluvia"], viento: ["Viento", " km/h", "viento_serie"], mar: ["Oleaje", " m", "serie"] };
+// [nombre, unidad de pantalla, clave de la tarjeta, conversión de pantalla]: los datos llegan en métricas.
+const PLOT = { temp: ["Temperatura", "°", "serie", cv.temp], lluvia: ["Lluvia", ` ${U.lluvia}`, "lluvia", cv.lluvia], viento: ["Viento", ` ${U.viento}`, "viento_serie", cv.viento], mar: ["Oleaje", ` ${U.altura}`, "serie", cv.altura] };
 const BARS = (v) => v === "lluvia" || v === "mar";
 const hh = (t) => (t ? `${t.slice(11, 13)} h` : "");
 const short = (n = "") => n.split(" (")[0];
 
 /** Una serie como SVG: línea suave con área (temperatura, viento) o barras (lluvia). Devuelve el SVG; el cursor lo mueve `bindCards`. */
 function plot(c, v) {
-  const [, unit, key] = PLOT[v], raw = c[key] || [];
+  const [, unit, key, conv] = PLOT[v], raw = c[key] || [];
   if (raw.length < 3) return "";
-  const W = 320, H = 96, L = 6, R = 6, T = 10, B = 20, n = raw.length, vals = raw.map((x) => (x == null ? 0 : x));
-  const hi = Math.max(...vals), lo = BARS(v) ? 0 : Math.min(...vals), span = Math.max(hi - lo, v === "lluvia" ? 1 : v === "mar" ? 0.5 : 2);
+  const W = 320, H = 96, L = 6, R = 6, T = 10, B = 20, n = raw.length, vals = raw.map((x) => (x == null ? 0 : conv(x)));
+  const hi = Math.max(...vals), lo = BARS(v) ? 0 : Math.min(...vals), span = Math.max(hi - lo, v === "lluvia" ? cv.lluvia(1) : v === "mar" ? cv.altura(0.5) : 2);
   const x = (i) => L + (i * (W - L - R)) / (n - 1), y = (val) => T + (1 - (val - lo) / span) * (H - T - B);
   let body = "";
   if (BARS(v)) {
@@ -41,7 +42,7 @@ function plot(c, v) {
 const contraste = (k) => {
   if (!k) return "";
   const t = k.temp, w = k.viento, ok = k.acuerdo === "alto";
-  const bits = [t && `${t.obs}° medidos · ${t.modelo}° modelos`, w && `viento ${w.obs} · ${w.modelo} km/h`].filter(Boolean).join(" · ");
+  const bits = [t && `${fmtTemp(t.obs, false, 1)} medidos · ${fmtTemp(t.modelo, false, 1)} modelos`, w && `viento ${fmtViento(w.obs, false)} · ${fmtViento(w.modelo)}`].filter(Boolean).join(" · ");
   return `<div class="dc-obs ${esc(k.acuerdo)}"><span class="dot"></span><div><b>${ok ? "Las estaciones reales coinciden" : k.acuerdo === "medio" ? "Estaciones reales con ligera desviación" : "Las estaciones reales discrepan"}</b><small>${esc(bits)} · ${k.estaciones} ${k.estaciones === 1 ? "estación" : "estaciones"} (${esc((k.fuentes || []).join(", "))})</small></div></div>`;
 };
 
@@ -53,10 +54,10 @@ export function dataCard(c, m, k) {
   const at = `data-m="${m}" data-k="${k}"`;
   if (c.tipo === "prevision") {
     const n = c.ahora || {}, link = `#/forecast/p/${(+c.lat).toFixed(4)},${(+c.lon).toFixed(4)},${encodeURIComponent(c.lugar)}`;
-    const days = (c.dias || []).map((d) => `<div><small>${esc(new Date(d.fecha + "T12:00").toLocaleDateString(LOC, { weekday: "short" }))}</small><b>${rd(d.temp_max_c)}°</b><span>${rd(d.temp_min_c)}°</span>${d.lluvia_mm >= 0.5 ? `<em>${d.lluvia_mm} mm</em>` : ""}</div>`).join("");
+    const days = (c.dias || []).map((d) => `<div><small>${esc(new Date(d.fecha + "T12:00").toLocaleDateString(LOC, { weekday: "short" }))}</small><b>${fmtTemp(d.temp_max_c)}</b><span>${fmtTemp(d.temp_min_c)}</span>${d.lluvia_mm >= 0.5 ? `<em>${fmtLluvia(d.lluvia_mm)}</em>` : ""}</div>`).join("");
     const tabs = Object.entries(PLOT).filter(([, [, , key]]) => (c[key] || []).filter((x) => x != null).length > 2).map(([id, [t]], i) => `<button type="button" role="tab" aria-selected="${i === 0}" data-tab="${id}">${t}</button>`).join("");
     return `<div class="dcard" ${at}><div class="dc-h"><span>${esc(short(c.lugar))}</span><a href="${link}">Abrir ${icon("right", 12)}</a></div>
-      <div class="dc-main"><b>${rd(n.temp)}°</b><div><span>${rd(n.viento)} km/h ${esc(n.dir || "")}</span><span>${n.lluvia >= 0.1 ? n.lluvia + " mm/3 h" : "Sin lluvia"}</span><span>Confianza ${esc(n.confianza || "–")}${c.modelos ? ` · ${c.modelos} modelos` : ""}</span></div></div>
+      <div class="dc-main"><b>${fmtTemp(n.temp)}</b><div><span>${fmtViento(n.viento)} ${esc(n.dir || "")}</span><span>${n.lluvia >= 0.1 ? fmtLluvia(n.lluvia) + "/3 h" : "Sin lluvia"}</span><span>Confianza ${esc(n.confianza || "–")}${c.modelos ? ` · ${c.modelos} modelos` : ""}</span></div></div>
       ${tabs ? `<div class="dc-tabs" role="tablist" aria-label="Gráfico">${tabs}</div><div class="dc-plot">${plot(c, "temp")}<div class="dc-tip" aria-live="polite"> </div></div>` : ""}
       ${contraste(c.contraste)}
       ${days ? `<div class="dc-days">${days}</div>` : ""}
@@ -65,8 +66,8 @@ export function dataCard(c, m, k) {
   if (c.tipo === "ruta") {
     const min = c.min || 0, t = min >= 60 ? `${Math.floor(min / 60)} h ${String(Math.round(min % 60)).padStart(2, "0")}` : `${Math.round(min)} min`;
     return `<div class="dcard" ${at}><div class="dc-h"><span>${esc(c.lugar)}</span></div><div class="dc-route">
-      <div><b>${c.km != null ? (+c.km).toFixed(1) : "–"}</b><small>km</small></div><div><b>${t}</b><small>${c.modo === "car" ? "en coche" : "a pie"}</small></div><div><b>${rd(c.asc)}</b><small>m de subida</small></div>
-      <div class="lv${c.nivel ?? 0}"><b>${NIVEL[c.nivel ?? 0] || "–"}</b><small>${esc((c.texto || "meteo").slice(0, 60))}</small></div></div>
+      <div><b>${fmtDist(c.km, false)}</b><small>${U.dist}</small></div><div><b>${t}</b><small>${c.modo === "car" ? "en coche" : "a pie"}</small></div><div><b>${fmtAltura(c.asc, false)}</b><small>${U.altura} de subida</small></div>
+      <div class="lv${c.nivel ?? 0}"><b>${NIVEL[c.nivel ?? 0] || "–"}</b><small>${esc(fmtTxt(c.texto || "meteo").slice(0, 60))}</small></div></div>
       <div class="dc-acts"><button type="button" data-act="ask" data-q="¿Y si salgo antes o más tarde?">${icon("clock", 14)} ¿Y si salgo antes?</button></div></div>`;
   }
   if (c.tipo === "accion") {
@@ -83,7 +84,7 @@ export function dataCard(c, m, k) {
   }
   if (c.tipo === "comparar") {
     const ls = c.lugares || [], mx = Math.max(...ls.map((l) => l.max_c ?? -99));
-    const rows = ls.map((l) => `<a class="cmp-r${l.max_c === mx ? " best" : ""}" href="#/forecast/p/${(+l.lat).toFixed(4)},${(+l.lon).toFixed(4)},${encodeURIComponent(l.nombre)}"><b>${esc(short(l.nombre))}</b><span>${rd(l.min_c)}° / ${rd(l.max_c)}°</span><span>${l.lluvia_48h_mm >= 0.5 ? l.lluvia_48h_mm + " mm" : "Seco"}</span><span>${rd(l.racha_max_kmh)} km/h</span></a>`).join("");
+    const rows = ls.map((l) => `<a class="cmp-r${l.max_c === mx ? " best" : ""}" href="#/forecast/p/${(+l.lat).toFixed(4)},${(+l.lon).toFixed(4)},${encodeURIComponent(l.nombre)}"><b>${esc(short(l.nombre))}</b><span>${fmtTemp(l.min_c)} / ${fmtTemp(l.max_c)}</span><span>${l.lluvia_48h_mm >= 0.5 ? fmtLluvia(l.lluvia_48h_mm) : "Seco"}</span><span>${fmtViento(l.racha_max_kmh)}</span></a>`).join("");
     return `<div class="dcard" ${at}><div class="dc-h"><span>Comparación · 48 h</span></div><div class="cmp-h"><span></span><span>Mín / máx</span><span>Lluvia</span><span>Racha</span></div>${rows}
       ${(c.veredicto || []).length ? `<ul class="cmp-v">${c.veredicto.map((v) => `<li>${esc(v)}</li>`).join("")}</ul>` : ""}
       <div class="dc-acts"><button type="button" data-act="ask" data-q="¿Cuál me conviene más para salir mañana?">${icon("spark", 14)} ¿Cuál me conviene?</button></div></div>`;
@@ -91,7 +92,7 @@ export function dataCard(c, m, k) {
   if (c.tipo === "mar") {
     const n = c.ahora || {}, m = c.maximo || {};
     return `<div class="dcard" ${at}><div class="dc-h"><span>Mar · ${esc(short(c.lugar))}</span><a href="#/forecast/p/${(+c.lat).toFixed(4)},${(+c.lon).toFixed(4)},${encodeURIComponent(c.lugar)}">Abrir ${icon("right", 12)}</a></div>
-      <div class="dc-main"><b>${n.ola_m != null ? (+n.ola_m).toFixed(1) : "–"} m</b><div><span>${esc(n.estado || "")}${n.periodo_s ? ` · ${rd(n.periodo_s)} s` : ""}</span><span>${n.agua_c != null ? "Agua " + rd(n.agua_c) + "°" : ""}</span><span>Máx. 48 h: ${m.ola_m != null ? (+m.ola_m).toFixed(1) + " m" : "–"}</span></div></div>
+      <div class="dc-main"><b>${fmtAltura(n.ola_m, true, 1)}</b><div><span>${esc(n.estado || "")}${n.periodo_s ? ` · ${rd(n.periodo_s)} s` : ""}</span><span>${n.agua_c != null ? "Agua " + fmtTemp(n.agua_c) : ""}</span><span>Máx. 48 h: ${fmtAltura(m.ola_m, true, 1)}</span></div></div>
       <div class="dc-plot">${plot(c, "mar")}<div class="dc-tip" aria-live="polite"> </div></div>
       <div class="dc-acts"><button type="button" data-act="ask" data-q="¿Es buen momento para bañarse o salir en barca en ${esc(short(c.lugar))}?">${icon("spark", 14)} ¿Salgo al mar?</button></div></div>`;
   }
@@ -144,9 +145,9 @@ export function bindCards(box, get) {
     const r = svg.getBoundingClientRect(), px = ((e.clientX - r.left) / r.width) * 320;
     let i = 0, best = 1e9;
     pts.forEach((p, j) => { const d = Math.abs(p[0] - px); if (d < best) { best = d; i = j; } });
-    const [name, unit, key] = PLOT[v], val = (c[key] || [])[i];
+    const [name, unit, key, conv] = PLOT[v], raw = (c[key] || [])[i], val = raw == null ? null : conv(raw);
     svg.querySelector(".cur").setAttribute("x1", pts[i][0]); svg.querySelector(".cur").setAttribute("x2", pts[i][0]);
     const d = svg.querySelector(".cur-d"); d.setAttribute("cx", pts[i][0]); d.setAttribute("cy", pts[i][1]);
-    svg.parentElement.querySelector(".dc-tip").textContent = `${hh((c.horas || [])[i])} · ${name} ${val == null ? "–" : (BARS(v) ? val.toFixed(1) : rd(val))}${unit}`;
+    svg.parentElement.querySelector(".dc-tip").textContent = `${hh((c.horas || [])[i])} · ${name} ${val == null ? "–" : (BARS(v) ? val.toFixed(IMP && v === "lluvia" ? 2 : 1) : rd(val))}${unit}`;
   });
 }

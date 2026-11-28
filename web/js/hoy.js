@@ -1,6 +1,6 @@
 // «Hoy» (rediseño Concurso 2026): titular de la previsión con su sello, cifras clave, 48 h con el abanico de modelos y mejor momento por actividad.
 // Todo sale de la API real (/api/forecast, /api/air, /api/activities, /api/activity); si algo falla, ese bloque se oculta y el resto sigue.
-import { $, api, esc, nf1, t0, wd, LOC } from "./util.js";
+import { $, api, esc, nf1, t0, wd, LOC, U, cv, fmtTemp, fmtViento, fmtLluvia } from "./util.js";
 import { icon } from "./icons.js";
 
 const CONF_N = { baja: 1, media: 2, alta: 3 };
@@ -38,9 +38,9 @@ export async function paint(ctx, at, name, href, alive, names = {}) {
   const n = T[0], d0 = c.dias?.[0], rain48 = T.slice(0, 16).reduce((s, x) => s + (x.lluvia_mm?.mean || 0), 0);
   const gust24 = Math.max(...T.slice(0, 8).map((x) => x.racha_kmh?.mean ?? 0));
   const k = [
-    ["Ahora", `${t0(n.temp_c?.mean)}°`, "", d0 ? `Hoy entre ${t0(d0.temp_min_c)}° y ${t0(d0.temp_max_c)}°` : ""],
-    ["Viento", t0(n.viento_kmh?.mean), "km/h", `${n.viento_dir_txt ? "Del " + n.viento_dir_txt + " · " : ""}rachas hasta ${t0(gust24)} en 24 h`],
-    ["Lluvia 48 h", nf1.format(Math.round(rain48 * 10) / 10), "mm", rain48 >= 0.2 ? `Máx. de un modelo: ${nf1.format(Math.round(T.slice(0, 16).reduce((s, x) => s + (x.lluvia_mm?.max || 0), 0) * 10) / 10)} mm` : "Sin lluvia prevista"],
+    ["Ahora", fmtTemp(n.temp_c?.mean), "", d0 ? `Hoy entre ${fmtTemp(d0.temp_min_c)} y ${fmtTemp(d0.temp_max_c)}` : ""],
+    ["Viento", fmtViento(n.viento_kmh?.mean, false), U.viento, `${n.viento_dir_txt ? "Del " + n.viento_dir_txt + " · " : ""}rachas hasta ${fmtViento(gust24, false)} en 24 h`],
+    ["Lluvia 48 h", fmtLluvia(Math.round(rain48 * 10) / 10, false), U.lluvia, rain48 >= 0.2 ? `Máx. de un modelo: ${fmtLluvia(Math.round(T.slice(0, 16).reduce((s, x) => s + (x.lluvia_mm?.max || 0), 0) * 10) / 10)}` : "Sin lluvia prevista"],
   ];
   if (air?.actual) k.push(["Aire y UV", air.actual.aqi_texto ? air.actual.aqi_texto[0].toUpperCase() + air.actual.aqi_texto.slice(1) : "–", "", `ICA ${air.actual.aqi ?? "–"} · UV máx. ${air.uv_max_hoy?.valor != null ? nf1.format(air.uv_max_hoy.valor) : "–"}`]);
   kp.innerHTML = k.map(([l, v, u, s]) => `<div class="kpi"><span class="kpl">${l}</span><span class="kpv">${esc(v)}${u ? `<small> ${u}</small>` : ""}</span><span class="kps">${esc(s)}</span></div>`).join("");
@@ -48,10 +48,10 @@ export async function paint(ctx, at, name, href, alive, names = {}) {
   // gráfico: 48 h o 5 días
   const draw = (span) => {
     const S = T.slice(0, span === 48 ? 17 : T.length), W = 1000, H = 220;
-    const lo = Math.floor(Math.min(...S.map((x) => x.temp_c.min)) - 1), hi = Math.ceil(Math.max(...S.map((x) => x.temp_c.max)) + 1);
+    const lo = Math.floor(cv.temp(Math.min(...S.map((x) => x.temp_c.min))) - 1), hi = Math.ceil(cv.temp(Math.max(...S.map((x) => x.temp_c.max))) + 1);
     const X = (i) => ((i / (S.length - 1)) * W).toFixed(1), Y = (v) => (H - ((v - lo) / (hi - lo || 1)) * H).toFixed(1);
-    const line = S.map((x, i) => `${i ? "L" : "M"}${X(i)} ${Y(x.temp_c.mean)}`).join(" ");
-    const band = `M${S.map((x, i) => `${X(i)} ${Y(x.temp_c.max)}`).join(" L")} L${[...S].reverse().map((x, j) => `${X(S.length - 1 - j)} ${Y(x.temp_c.min)}`).join(" L")} Z`;
+    const line = S.map((x, i) => `${i ? "L" : "M"}${X(i)} ${Y(cv.temp(x.temp_c.mean))}`).join(" ");
+    const band = `M${S.map((x, i) => `${X(i)} ${Y(cv.temp(x.temp_c.max))}`).join(" L")} L${[...S].reverse().map((x, j) => `${X(S.length - 1 - j)} ${Y(cv.temp(x.temp_c.min))}`).join(" L")} Z`;
     const rmax = Math.max(1, ...S.map((x) => x.lluvia_mm?.mean || 0)), bw = W / S.length;
     const bars = S.map((x, i) => (x.lluvia_mm?.mean > 0.05 ? `M${(i * bw + bw * 0.25).toFixed(1)} ${H} V${(H - (x.lluvia_mm.mean / rmax) * H * 0.5).toFixed(1)} h${(bw * 0.5).toFixed(1)} V${H} Z` : "")).join(" ");
     const step = span === 48 ? 2 : 8, labs = S.filter((_, i) => i % step === 0).map((x) => span === 48 ? x.time.slice(11, 13) + " h" : wd(x.time.slice(0, 10)));
@@ -66,7 +66,7 @@ export async function paint(ctx, at, name, href, alive, names = {}) {
   ch.innerHTML = `<div class="hc-head"><div><h2>Próximas 48 horas</h2><p>Temperatura media con el abanico de los ${nm} modelos y lluvia por tramo de 3 h</p></div>
     <div class="seg" role="group" aria-label="Periodo"><button type="button" data-span="48" aria-pressed="true">48 h</button><button type="button" data-span="120" aria-pressed="false">5 días</button></div></div>
     <div class="hc-plot"></div>
-    <div class="hc-leg"><span><i class="lt"></i>Temperatura (media)</span><span><i class="lb"></i>Abanico de modelos</span><span><i class="lr"></i>Lluvia (mm)</span></div>
+    <div class="hc-leg"><span><i class="lt"></i>Temperatura (media)</span><span><i class="lb"></i>Abanico de modelos</span><span><i class="lr"></i>Lluvia (${U.lluvia})</span></div>
     <p class="hc-src">Fuente: ${esc((c.modelos || []).map((m) => names[m] || m).join(", ") || `${nm} modelos`)} vía Open-Meteo · hora local</p>`;
   ch.querySelectorAll("[data-span]").forEach((b) => b.addEventListener("click", () => draw(+b.dataset.span)));
   draw(48);
