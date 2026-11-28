@@ -84,12 +84,17 @@ def registrar(raw: dict, lugar: str, ahora: datetime | None = None) -> int:
             if i >= len(h["time"]):
                 continue
             valida = openmeteo.parse_time(h["time"][i]) - off
+            viento = dict(openmeteo._named_cols(h, "wind_speed_10m"))
+            lluvia = dict(openmeteo._named_cols(h, "precipitation"))
+            val = lambda serie: float(serie[i]) if serie is not None and i < len(serie) and serie[i] is not None else None  # noqa: E731
             for modelo, serie in openmeteo._named_cols(h, "temperature_2m"):
                 if i < len(serie) and serie[i] is not None:
-                    filas.append((lugar, modelo, lead, valida.replace(tzinfo=timezone.utc), float(serie[i])))
+                    filas.append((lugar, modelo, lead, valida.replace(tzinfo=timezone.utc), float(serie[i]),
+                                  val(viento.get(modelo)), val(lluvia.get(modelo))))
         with pool().connection() as con:
             for f in filas:
-                con.execute("INSERT INTO verif_pred (lugar, modelo, lead_h, valida, pred_c) VALUES (%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING", f)
+                con.execute("INSERT INTO verif_pred (lugar, modelo, lead_h, valida, pred_c, pred_viento, pred_lluvia) VALUES (%s,%s,%s,%s,%s,%s,%s) "
+                            "ON CONFLICT DO NOTHING", f)
         return len(filas)
     except Exception as e:  # noqa: BLE001
         log.warning("verif.registrar %s: %s", lugar, e)
@@ -98,36 +103,158 @@ def registrar(raw: dict, lugar: str, ahora: datetime | None = None) -> int:
 
 def _pendientes(ahora: datetime) -> list[dict]:
     with pool().connection() as con:
-        return con.execute("SELECT DISTINCT lugar, valida FROM verif_pred WHERE obs_c IS NULL AND valida <= %s AND valida > %s",
+        return con.execute("SELECT lugar, valida, bool_or(obs_c IS NULL) AS falta_oficial, bool_or(verificada_aprs IS NULL) AS falta_aprs "
+                           "FROM verif_pred WHERE (obs_c IS NULL OR verificada_aprs IS NULL) AND valida <= %s AND valida > %s GROUP BY lugar, valida",
                            [ahora - timedelta(minutes=5), ahora - timedelta(minutes=100)]).fetchall()
 
 
+def _mediana(xs: list) -> float | None:
+    xs = [x for x in xs if x is not None]
+    return round(statistics.median(xs), 2) if xs else None
+
+
+def medido_aprs(lat: float, lon: float, valida: datetime, radio_km: float = RADIO_KM, margen_min: int = 35) -> dict | None:
+    """Lo que midieron las balizas APRS a ≤ radio_km en torno a `valida` (la lectura más cercana en el tiempo de cada estación, con control
+    de calidad espacial): medianas de temperatura, viento medio (m/s) y lluvia de la última hora. None si no hay ninguna."""
+    from . import qc
+    from .aprs import WeatherObs
+    with pool().connection() as con:
+        filas = con.execute(
+            "SELECT DISTINCT ON (callsign) callsign, ST_Y(geom::geometry) AS lat, ST_X(geom::geometry) AS lon, temp_c, wind_ms, rain_1h_mm "
+            "FROM obs WHERE ts BETWEEN %s AND %s AND ST_DWithin(geom, ST_SetSRID(ST_MakePoint(%s, %s), 4326)::geography, %s) "
+            "ORDER BY callsign, abs(extract(epoch FROM ts - %s))",
+            [valida - timedelta(minutes=margen_min), valida + timedelta(minutes=margen_min), lon, lat, radio_km * 1000, valida]).fetchall()
+    if not filas:
+        return None
+    obs = [WeatherObs(callsign=f["callsign"], lat=f["lat"], lon=f["lon"], temp_c=f["temp_c"], wind_ms=f["wind_ms"], rain_1h_mm=f["rain_1h_mm"]) for f in filas]
+    flags = qc.quality_flags(obs)
+    ok = [o for o in obs if flags.get(o.callsign) == "ok"]
+    if not ok:
+        return None
+    return {"temp_c": _mediana([o.temp_c for o in ok]), "viento_ms": _mediana([o.wind_ms for o in ok]),
+            "lluvia_mm": _mediana([o.rain_1h_mm for o in ok]), "n": len(ok)}
+
+
 async def verificar(http: httpx.AsyncClient, ahora: datetime | None = None) -> int:
-    """Completa con lo medido las predicciones cuya hora acaba de pasar. Devuelve las comparaciones hechas."""
+    """Completa con lo medido las predicciones cuya hora acaba de pasar: estaciones oficiales (XEMA/METAR, por la red) y balizas APRS
+    (de la base, sin consultas externas). Devuelve las comparaciones hechas."""
     ahora = ahora or datetime.now(timezone.utc); hechas = 0
     try:
         pend = _pendientes(ahora)
-        por_lugar: dict[str, list[datetime]] = {}
+        por_lugar: dict[str, list[dict]] = {}
         for r in pend:
-            por_lugar.setdefault(r["lugar"], []).append(r["valida"])
-        for slug, validas in por_lugar.items():
+            por_lugar.setdefault(r["lugar"], []).append(r)
+        for slug, filas in por_lugar.items():
             c = coords(slug)
             if not c:
                 continue
-            est = [o for o in await sources.nearby(http, c[0], c[1], RADIO_KM) if o.get("hora") and o.get("temp_c") is not None]
-            for valida in validas:
-                xs = [o["temp_c"] for o in est if abs((datetime.fromisoformat(o["hora"].replace("Z", "+00:00")) - valida).total_seconds()) <= 35 * 60]
-                if not xs:
-                    continue
-                with pool().connection() as con:
-                    cur = con.execute("UPDATE verif_pred SET obs_c = %s, n_est = %s, verificada = %s WHERE lugar = %s AND valida = %s AND obs_c IS NULL",
-                                      [statistics.median(xs), len(xs), ahora, slug, valida])
-                    hechas += cur.rowcount
+            est = None
+            for r in filas:
+                valida = r["valida"]
+                if r["falta_oficial"]:
+                    if est is None:
+                        est = [o for o in await sources.nearby(http, c[0], c[1], RADIO_KM) if o.get("hora") and o.get("temp_c") is not None]
+                    cerca = [o for o in est if abs((datetime.fromisoformat(o["hora"].replace("Z", "+00:00")) - valida).total_seconds()) <= 35 * 60]
+                    if cerca:
+                        viento = _mediana([o["viento_kmh"] / 3.6 if o.get("viento_kmh") is not None else None for o in cerca])
+                        with pool().connection() as con:
+                            cur = con.execute("UPDATE verif_pred SET obs_c = %s, n_est = %s, verificada = %s, obs_viento = %s, obs_lluvia = %s "
+                                              "WHERE lugar = %s AND valida = %s AND obs_c IS NULL",
+                                              [statistics.median(o["temp_c"] for o in cerca), len(cerca), ahora, viento,
+                                               _mediana([o.get("lluvia_1h_mm") for o in cerca]), slug, valida])
+                            hechas += cur.rowcount
+                if r["falta_aprs"]:
+                    try:
+                        m = await asyncio.to_thread(medido_aprs, c[0], c[1], valida)
+                    except Exception as e:  # noqa: BLE001
+                        log.warning("verif APRS %s: %s", slug, e)
+                        m = None
+                    if m:
+                        with pool().connection() as con:
+                            cur = con.execute("UPDATE verif_pred SET obs_aprs_c = %s, obs_aprs_viento = %s, obs_aprs_lluvia = %s, n_aprs = %s, verificada_aprs = %s "
+                                              "WHERE lugar = %s AND valida = %s AND verificada_aprs IS NULL",
+                                              [m["temp_c"], m["viento_ms"], m["lluvia_mm"], m["n"], ahora, slug, valida])
+                            hechas += cur.rowcount
         with pool().connection() as con:
             con.execute("DELETE FROM verif_pred WHERE valida < %s", [ahora - timedelta(days=CONSERVAR_DIAS)])
     except Exception as e:  # noqa: BLE001
         log.warning("verif.verificar: %s", e)
     return hechas
+
+
+# ---------- métricas de acierto por modelo, variable y fuente ----------
+VENTANAS_METRICAS = {"24h": 1, "7d": 7, "30d": 30}
+PARES = {   # variable → fuente → (previsto, medido, unidad)
+    "temperatura": {"oficial": ("pred_c", "obs_c", "°C"), "aprs": ("pred_c", "obs_aprs_c", "°C")},
+    "viento": {"oficial": ("pred_viento", "obs_viento", "m/s"), "aprs": ("pred_viento", "obs_aprs_viento", "m/s")},
+    "lluvia": {"oficial": ("pred_lluvia", "obs_lluvia", "mm/h"), "aprs": ("pred_lluvia", "obs_aprs_lluvia", "mm/h")},
+}
+LLUVIA_UMBRAL_MM = 0.2
+
+
+def _sql_metricas() -> tuple[str, list[tuple]]:
+    cols, claves = [], []
+    for ven, dias in VENTANAS_METRICAS.items():
+        for var, fuentes in PARES.items():
+            for fu, (p, o, _) in fuentes.items():
+                f = f"FILTER (WHERE {o} IS NOT NULL AND {p} IS NOT NULL AND valida > now() - interval '{dias} days')"
+                a = f"v{ven}_{var}_{fu}"
+                cols += [f"count(*) {f} AS {a}_n", f"avg(abs({p} - {o})) {f} AS {a}_mae", f"avg({p} - {o}) {f} AS {a}_sesgo"]
+                if var == "lluvia":
+                    cols.append(f"avg((({p} >= {LLUVIA_UMBRAL_MM}) = ({o} >= {LLUVIA_UMBRAL_MM}))::int) {f} AS {a}_acierto")
+                claves.append((ven, var, fu, a))
+    sql = ("SELECT modelo, " + ", ".join(cols) + " FROM verif_pred WHERE lead_h = %s AND valida > now() - interval '30 days' "
+           "AND lugar = ANY(%s) GROUP BY modelo")
+    return sql, claves
+
+
+_cache_metricas: dict[tuple, tuple[float, dict]] = {}
+
+
+def metricas(lugares: list[str], lead_h: int = 24, min_n: int = 3) -> dict:
+    """Como _metricas, con caché de 5 min (la consulta tarda ~0,1 s con 120 días guardados y los datos cambian cada 6 h)."""
+    k = (tuple(lugares), lead_h, min_n)
+    hit = _cache_metricas.get(k)
+    if hit and time.time() - hit[0] < 300:
+        return hit[1]
+    out = _metricas(lugares, lead_h, min_n)
+    if len(_cache_metricas) > 200:
+        _cache_metricas.clear()
+    _cache_metricas[k] = (time.time(), out)
+    return out
+
+
+def _metricas(lugares: list[str], lead_h: int = 24, min_n: int = 3) -> dict:
+    """Error medio (MAE) y sesgo (previsto − medido) de cada modelo en temperatura, viento y lluvia, frente a las estaciones oficiales y a las
+    balizas APRS, en las últimas 24 h, 7 días y 30 días. En lluvia, además, el % de horas en que acierta si llueve o no (≥ 0,2 mm).
+    Una sola consulta (filtra por `valida` y usa el índice verif_pred_valida o verif_pred_lugar). Solo lee la base de datos."""
+    sql, claves = _sql_metricas()
+    with pool().connection() as con:
+        filas = con.execute(sql, [lead_h, lugares]).fetchall()
+    ventanas: dict = {v: {var: {fu: [] for fu in PARES[var]} for var in PARES} for v in VENTANAS_METRICAS}
+    for f in filas:
+        for ven, var, fu, a in claves:
+            n = f[f"{a}_n"] or 0
+            if n < min_n:
+                continue
+            x = {"modelo": f["modelo"], "etiqueta": openmeteo.MODEL_LABELS.get(f["modelo"], f["modelo"]), "n": n,
+                 "mae": round(f[f"{a}_mae"], 2), "sesgo": round(f[f"{a}_sesgo"], 2)}
+            if var == "lluvia":
+                x["acierto_lluvia_pct"] = round(100 * f[f"{a}_acierto"])
+            ventanas[ven][var][fu].append(x)
+    for ven in ventanas.values():
+        for var in ven.values():
+            for lista in var.values():
+                lista.sort(key=lambda x: (x["mae"], -x["n"]))
+    return {"lugares": lugares, "lead_h": lead_h, "minimo_n": min_n,
+            "unidades": {var: next(iter(f.values()))[2] for var, f in PARES.items()},
+            "ventanas": ventanas,
+            "mejor": {ven: {var: {fu: (lst[0]["etiqueta"] if lst else None) for fu, lst in fus.items()} for var, fus in vs.items()} for ven, vs in ventanas.items()},
+            "metodo": (f"Previsión de cada modelo a {lead_h} h vista frente a la mediana de lo medido a ≤ {RADIO_KM} km: estaciones oficiales (XEMA/METAR; "
+                       "la lluvia solo XEMA) y balizas APRS con control de calidad. MAE = error medio sin signo; sesgo > 0 = el modelo prevé de más. "
+                       f"Viento medio a 10 m en m/s; lluvia en mm en la hora (acierto = llueve o no, umbral {LLUVIA_UMBRAL_MM} mm). "
+                       f"Mínimo {min_n} comparaciones por modelo y ventana. Las balizas APRS suelen estar a menos altura o más resguardadas: "
+                       "su sesgo de viento es esperable.")}
 
 
 def precision(lugar: str, dias: int = 30, lead_h: int = 24, min_n: int = MIN_N) -> list[dict]:

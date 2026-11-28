@@ -123,8 +123,24 @@ def me(request: Request):
     return {"email": user["email"]}
 
 
+def _logout_ajeno(request: Request) -> bool:
+    """¿Un GET de cierre de sesión que no sale del propio sitio? (enlace o imagen en otra web, otro subdominio…).
+    Con Sec-Fetch-Site manda él; sin él (navegadores antiguos), un Referer de otro host también cuenta como ajeno."""
+    sfs = request.headers.get("sec-fetch-site")
+    if sfs:
+        return sfs not in ("same-origin", "none")
+    ref = request.headers.get("referer")
+    return bool(ref) and urlparse(ref).netloc not in {request.headers.get("host", ""), urlparse(origin()).netloc}
+
+
 @router.api_route("/api/auth/logout", methods=["GET", "POST"], include_in_schema=False)
 def logout(request: Request):
+    """Cierra la sesión. Por GET solo desde el propio sitio (el enlace de Ajustes); desde fuera se pide confirmar con un botón (POST,
+    que el filtro CSRF de seguridad.py solo deja pasar desde el propio sitio). Así otra web no puede cerrarte la sesión."""
+    if request.method == "GET" and _logout_ajeno(request):
+        return _page(200, "Cerrar sesión", '<h1>¿Cerrar sesión?</h1><p>¿Quieres salir de Radio Guilda en este dispositivo?</p>'
+                     '<form method="post" action="/api/auth/logout"><button class="ok" type="submit">Cerrar sesión</button></form>'
+                     '<p><a href="/">No, volver a Radio Guilda</a></p>')
     token = request.cookies.get(SESSION_COOKIE)
     if token:
         h = sha256(token)

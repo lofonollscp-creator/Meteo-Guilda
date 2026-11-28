@@ -441,6 +441,23 @@ async def verif_poner_mis_lugares(request: Request, b: MisLugaresIn):
     return {"lugares": lugares, "maximo": verif.MAX_EXTRA_PERSONA}
 
 
+@app.get("/api/verificacion/metricas")
+async def verif_metricas(request: Request, lugar: str | None = Query(None, max_length=40), lead: int = Query(24, ge=12, le=24, multiple_of=12)):
+    """Acierto de cada modelo en temperatura, viento y lluvia frente a estaciones oficiales y balizas APRS, en 24 h, 7 días y 30 días
+    (MAE, sesgo y, en lluvia, % de acierto llueve/no llueve). `lugar`: un lugar principal (slug) o uno de tus lugares extra (clave «x:…»);
+    sin él, todos los principales juntos. Solo lee lo ya guardado: no gasta consultas externas."""
+    if lugar is None:
+        lugares = [p.slug for p in PLACES]
+    elif lugar in BY_SLUG:
+        lugares = [lugar]
+    else:
+        sub = account.current(request)["sub"]
+        if lugar not in {x["clave"] for x in await asyncio.to_thread(verif.mis_lugares, sub)}:
+            raise HTTPException(404, "Lugar desconocido (usa el de un lugar principal o uno de tus lugares extra)")
+        lugares = [lugar]
+    return await asyncio.to_thread(verif.metricas, lugares, lead)
+
+
 @app.get("/api/verificacion/informe")
 async def verif_informe(request: Request, mes: str | None = Query(None, pattern=r"^\d{4}-(0[1-9]|1[0-2])$")):
     """Informe mensual «Quién acierta más»: por lugar (los principales y tus lugares extra), ranking de modelos a 24 y 12 h, el ganador y el mes anterior.

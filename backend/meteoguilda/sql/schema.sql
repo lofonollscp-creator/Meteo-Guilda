@@ -116,6 +116,17 @@ CREATE TABLE IF NOT EXISTS verif_pred (
   PRIMARY KEY (lugar, modelo, lead_h, valida)
 );
 CREATE INDEX IF NOT EXISTS verif_pred_valida ON verif_pred (valida DESC);
+-- Viento (m/s) y lluvia (mm en la hora) previstos y medidos, y lo medido por las balizas APRS cercanas (nov-2026; columnas sin valor
+-- por defecto: añadirlas no reescribe la tabla)
+ALTER TABLE verif_pred ADD COLUMN IF NOT EXISTS pred_viento REAL;
+ALTER TABLE verif_pred ADD COLUMN IF NOT EXISTS pred_lluvia REAL;
+ALTER TABLE verif_pred ADD COLUMN IF NOT EXISTS obs_viento REAL;
+ALTER TABLE verif_pred ADD COLUMN IF NOT EXISTS obs_lluvia REAL;
+ALTER TABLE verif_pred ADD COLUMN IF NOT EXISTS obs_aprs_c REAL;
+ALTER TABLE verif_pred ADD COLUMN IF NOT EXISTS obs_aprs_viento REAL;
+ALTER TABLE verif_pred ADD COLUMN IF NOT EXISTS obs_aprs_lluvia REAL;
+ALTER TABLE verif_pred ADD COLUMN IF NOT EXISTS n_aprs SMALLINT;
+ALTER TABLE verif_pred ADD COLUMN IF NOT EXISTS verificada_aprs TIMESTAMPTZ;
 
 -- Notificaciones push (Web Push): un dispositivo suscrito por fila. El «endpoint» identifica el navegador ante su servicio de push y se trata como dato
 -- personal: se borra al desactivar, al borrar la cuenta o tras 90 días sin entregas (ver push.py). La ubicación se redondea a ~1 km.
