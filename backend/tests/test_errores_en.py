@@ -16,6 +16,14 @@ def test_traduccion_de_mensajes():
     assert errores_en.traducir("Fuente de modelos no disponible: timeout") == "Weather model source unavailable: timeout"
     assert errores_en.traducir("Algo que no está en la tabla") == "Algo que no está en la tabla"   # lo desconocido sale tal cual
     assert errores_en.traducir(None) is None
+    assert errores_en.traducir("El umbral de rachas debe estar entre 20 y 250 km/h") == "The gust threshold must be between 20 and 250 km/h"
+    assert errores_en.traducir("El umbral de aviso oficial debe estar entre 1 y 3 nivel") == "The official warning threshold must be between 1 and 3 level"
+
+
+def test_cada_variable_de_umbral_tiene_nombre_en_ingles():
+    from meteoguilda import alertas, reglas
+    for nom, *_ in list(reglas.VARIABLES.values()) + list(alertas.VARIABLES_METEO.values()):
+        assert nom.lower() in errores_en.VARIABLES_EN, nom
 
 
 def test_todos_los_mensajes_fijos_de_httpexception_tienen_traduccion():

@@ -110,6 +110,11 @@ EXACTO: dict[str, str] = {
 
 
 
+# nombres (en minúsculas) de reglas.VARIABLES y alertas.VARIABLES_METEO, tal como salen en «El umbral de …»
+VARIABLES_EN = {"viento": "wind", "rachas": "gust", "lluvia en 24 h": "24 h rain", "oleaje": "wave height", "aviso oficial": "official warning"}
+UNIDADES_EN = {"nivel": "level"}
+
+
 def _rec(s: str) -> str:
     """Traduce una parte (p. ej. el motivo tras «:») si se conoce; si no, la deja."""
     return traducir(s)
@@ -131,7 +136,7 @@ PATRONES: list[tuple[re.Pattern, Callable[[re.Match], str]]] = [
     (re.compile(r"^(.+) no responde: (.*)$", re.S), lambda m: f"{m[1]} is not responding: {m[2]}"),
     (re.compile(r"^El fichero pesa más de (\d+) MB$"), lambda m: f"The file is larger than {m[1]} MB"),
     (re.compile(r"^El umbral de (.+) debe estar entre (\S+) y (\S+) ?(.*)$"),
-     lambda m: f"The {m[1]} threshold must be between {m[2]} and {m[3]}{(' ' + m[4]) if m[4] else ''}"),
+     lambda m: f"The {VARIABLES_EN.get(m[1], m[1])} threshold must be between {m[2]} and {m[3]}{(' ' + UNIDADES_EN.get(m[4], m[4])) if m[4] else ''}"),
     (re.compile(r"^Parámetro «(.+)» no válido: (.*)$", re.S), lambda m: f"Invalid parameter «{m[1]}»: {m[2]}"),
     (re.compile(r"^Has llegado al límite de (\d+) consultas al día con la IA del servidor\. Vuelve mañana o añade tu propia clave de IA en Ajustes\.$"),
      lambda m: f"You have reached the limit of {m[1]} requests a day with the server AI. Come back tomorrow or add your own AI key in Settings."),

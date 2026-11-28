@@ -6,7 +6,7 @@ import * as account from "./account.js";
 import * as assistant from "./assistant.js";
 import { initPantalla } from "./pantalla.js";
 import { getQth, hasQth } from "./qth.js";
-import { startI18n } from "./i18n.js";
+import { startI18n, t } from "./i18n.js";
 
 const BRAND = { forecast: ["Meteo Guilda", "Datos abiertos y balizas reales"], routes: ["Meteo Guilda", "Rutas con el tiempo a la hora de paso"],
   radio: ["Radio Guilda", "Repetidores, propagación y satélites"], learn: ["Guilda", "Meteo y radio, explicadas"] };
@@ -76,7 +76,7 @@ const ctx = {
   icon, hydrate,
   /** Barra superior (escritorio): página actual, frescura de los datos y lugar. Cada sección la rellena con datos reales o la deja vacía. */
   top({ page, fresh, place } = {}) {
-    if (page !== undefined) $("#tb-page").textContent = page || TOP[current]?.[1] || "";
+    if (page !== undefined) $("#tb-page").textContent = t(page || TOP[current]?.[1] || "");   // t(): textos fijos de navegación, sin depender del observador
     if (fresh !== undefined) { const f = $("#tb-fresh"); f.hidden = !fresh; f.querySelector("span").textContent = fresh || ""; }
     if (place !== undefined) { const b = $("#tb-place"); b.hidden = !place; b.querySelector("span").textContent = place || ""; }
   },
@@ -166,9 +166,9 @@ async function route() {
     ctx.onMapClick = null; ctx.clearMarkers(); ctx.mapCtl(""); cola.innerHTML = ""; colb.innerHTML = "";
     current = name;
     document.body.dataset.section = name;
-    document.title = name === "radio" ? "Radio Guilda" : name === "learn" ? "Aprende · Guilda" : "Meteo Guilda";
+    document.title = t(name === "radio" ? "Radio Guilda" : name === "learn" ? "Aprende · Guilda" : "Meteo Guilda");
     $$(".nav .nv").forEach((b) => (b.dataset.s === name ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current")));
-    $("#tb-sec").textContent = TOP[name][0]; ctx.top({ page: "", fresh: "", place: "" });
+    $("#tb-sec").textContent = t(TOP[name][0]); ctx.top({ page: "", fresh: "", place: "" });
     ctx.pane(phone() ? "list" : "detail");
     SECTIONS[name].mount(ctx);
   }
