@@ -9,6 +9,7 @@ import re
 from typing import Callable
 
 EXACTO: dict[str, str] = {
+    "Como mucho 8 lugares distintos por consulta": "At most 8 different places per request",
     "La foto debe ser JPEG": "The photo must be a JPEG",
     "La foto JPEG está dañada": "The JPEG photo is damaged",
     "Esa foto no existe o ya no se muestra": "That photo does not exist or is no longer shown",

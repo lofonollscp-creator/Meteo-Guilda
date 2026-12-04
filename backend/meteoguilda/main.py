@@ -32,7 +32,7 @@ from . import ahora as ahora_mod
 from . import radar as radar_mod
 from . import ensemble as ensemble_mod
 from . import push, reglas, memoria, configuracion, uso_ia, estado as estado_mod
-from . import activacion, alertas, aprs_vivo, conversaciones, descargas, diario, partes, reportes, rutas_guardadas, qsl_servicios, salidas
+from . import activacion, alertas, aprs_vivo, conversaciones, descargas, diario, momento, partes, reportes, rutas_guardadas, qsl_servicios, salidas
 from . import mar as mar_mod
 from . import comparar as comparar_mod
 from . import cuota as cuota_mod
@@ -326,6 +326,7 @@ app.include_router(conversaciones.router)
 app.include_router(partes.router)
 app.include_router(diario.router)
 app.include_router(reportes.router)
+app.include_router(momento.router)
 app.include_router(qsl_servicios.router)
 app.include_router(descargas.router)
 app.include_router(aprs_vivo.router)
