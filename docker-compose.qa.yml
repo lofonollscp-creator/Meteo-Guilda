@@ -3,10 +3,10 @@
 #   docker compose -f docker-compose.qa.yml -p mgqa down -v            → la borra
 services:
   db:
-    image: postgis/postgis:16-3.4
+    image: postgis/postgis:18-3.7
     mem_limit: 384m
     environment: {POSTGRES_DB: meteoguilda, POSTGRES_USER: mg, POSTGRES_PASSWORD: qa}
-    tmpfs: [/var/lib/postgresql/data]
+    tmpfs: [/var/lib/postgresql]
     healthcheck: {test: ["CMD-SHELL", "pg_isready -U mg -d meteoguilda"], interval: 5s, retries: 20}
   api:
     build: .

@@ -34,7 +34,7 @@ Plan: [PLAN.md](PLAN.md) · [despliegue en VPS compartido](docs/DEPLOY.md) · [A
 ## Desarrollo
 ```bash
 # PostgreSQL con PostGIS (p. ej. con Docker)
-docker run -d --name mg-db -e POSTGRES_USER=mg -e POSTGRES_PASSWORD=mg -e POSTGRES_DB=meteoguilda_test -p 5432:5432 postgis/postgis:16-3.4
+docker run -d --name mg-db -e POSTGRES_USER=mg -e POSTGRES_PASSWORD=mg -e POSTGRES_DB=meteoguilda_test -p 5432:5432 postgis/postgis:18-3.7
 cd backend && pip install -e '.[dev]'
 MG_DATABASE_URL=postgresql://mg:mg@127.0.0.1:5432/meteoguilda_test python -m pytest   # los tests de BD se omiten si no hay PostGIS
 ```

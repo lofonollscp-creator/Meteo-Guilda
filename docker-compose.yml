@@ -2,7 +2,7 @@
 # memoria acotada por servicio y un proxy inverso del host (nginx/Caddy) delante para el TLS.
 services:
   db:
-    image: postgis/postgis:16-3.4
+    image: postgis/postgis:18-3.7
     restart: unless-stopped
     mem_limit: 512m
     command: postgres -c shared_buffers=96MB -c effective_cache_size=256MB -c max_connections=30 -c work_mem=4MB -c maintenance_work_mem=48MB
@@ -10,7 +10,8 @@ services:
       POSTGRES_DB: meteoguilda
       POSTGRES_USER: mg
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?define POSTGRES_PASSWORD en .env}
-    volumes: ["pgdata:/var/lib/postgresql/data"]
+    # PostgreSQL 18: el volumen va en /var/lib/postgresql (datos en 18/docker). pgdata (PG 16) se conserva para volver atrás.
+    volumes: ["pgdata18:/var/lib/postgresql"]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U mg -d meteoguilda"]
       interval: 10s
@@ -66,5 +67,6 @@ services:
     depends_on: [api]
 volumes:
   pgdata:
+  pgdata18:
   caddy_data:
   caddy_config:

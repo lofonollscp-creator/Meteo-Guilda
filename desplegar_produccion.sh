@@ -103,7 +103,7 @@ if [ "$PROBAR" = 1 ]; then
   echo "== 3. Tests (copia aislada, base desechable) =="
   # el código se monta en solo lectura y los tests corren sobre una copia dentro del contenedor: no queda nada de root que limpiar
   trap 'docker rm -f mg-deploy-test-db >/dev/null 2>&1; docker network rm mg-deploy-test >/dev/null 2>&1' EXIT
-  docker network create mg-deploy-test >/dev/null && docker run -d --rm --name mg-deploy-test-db --network mg-deploy-test -e POSTGRES_USER=mg -e POSTGRES_PASSWORD=mg -e POSTGRES_DB=meteoguilda_test postgis/postgis:16-3.4 >/dev/null
+  docker network create mg-deploy-test >/dev/null && docker run -d --rm --name mg-deploy-test-db --network mg-deploy-test -e POSTGRES_USER=mg -e POSTGRES_PASSWORD=mg -e POSTGRES_DB=meteoguilda_test postgis/postgis:18-3.7 >/dev/null
   until docker exec mg-deploy-test-db pg_isready -U mg -d meteoguilda_test >/dev/null 2>&1; do sleep 2; done; sleep 4
   docker run --rm --network mg-deploy-test -v "$PWD:/src:ro" -e PYTHONDONTWRITEBYTECODE=1 -e MG_DATABASE_URL=postgresql://mg:mg@mg-deploy-test-db:5432/meteoguilda_test python:3.12-slim \
     sh -c "mkdir /w && cp -r /src/backend /src/web /src/scripts /w/ && cd /w/backend && pip install -q -e '.[dev]' >/dev/null 2>&1 && python -m pytest -q -p no:cacheprovider" || parar "Los tests fallan: no se despliega"
