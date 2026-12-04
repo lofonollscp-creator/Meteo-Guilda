@@ -9,6 +9,12 @@ import re
 from typing import Callable
 
 EXACTO: dict[str, str] = {
+    "La foto debe ser JPEG": "The photo must be a JPEG",
+    "La foto JPEG está dañada": "The JPEG photo is damaged",
+    "Esa foto no existe o ya no se muestra": "That photo does not exist or is no longer shown",
+    "No existe esa observación": "That observation does not exist",
+    "No encuentro esa referencia SOTA o POTA": "SOTA or POTA reference not found",
+    "Indica ref o lat+lon": "Give ref or lat+lon",
     "Ese parte no existe o ha caducado (duran 7 días)": "That trip briefing does not exist or has expired (they last 7 days)",
     "No existe esa salida": "That outing does not exist",
     "Esta salida no tiene horas de paso: no se puede comparar": "This outing has no passing times: it cannot be compared",
@@ -155,6 +161,7 @@ PATRONES: list[tuple[re.Pattern, Callable[[re.Match], str]]] = [
     (re.compile(r"^Banda no válida: (.*)$"), lambda m: f"Invalid band: {m[1]}"),
     (re.compile(r"^Máximo (\d+) salidas en el diario; borra alguna antes$"), lambda m: f"Maximum {m[1]} outings in the journal; delete one first"),
     (re.compile(r"^Máximo (\d+) partes al día$"), lambda m: f"Maximum {m[1]} trip briefings a day"),
+    (re.compile(r"^Máximo (\d+) observaciones al día$"), lambda m: f"Maximum {m[1]} observations a day"),
     (re.compile(r"^No se pudo calcular el parte: (.*)$", re.S), lambda m: f"Could not compute the trip briefing: {m[1]}"),
     (re.compile(r"^El fichero no es un GPX válido(.*)$", re.S), lambda m: f"The file is not a valid GPX{m[1]}"),
     (re.compile(r"^Parámetro «(.+)» no válido: (.*)$", re.S), lambda m: f"Invalid parameter «{m[1]}»: {m[2]}"),

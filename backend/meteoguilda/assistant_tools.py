@@ -38,7 +38,13 @@ CATALOGO: dict[str, tuple[str, str]] = {
     "actividad": ("Mejores ventanas para senderismo, ciclismo, dron, colada, estrellas o playa.", "actividad, lugar"),
     "ruta": ("Ruta a pie o en coche entre lugares con la meteo a la hora de paso y nivel de riesgo. Con ruta_guardada usa una ruta suya (también las importadas de GPX).",
              "desde, hasta, modo (foot|car), vias (lista opcional), ruta_guardada (nombre, en vez de desde/hasta), salida (ISO opcional)"),
-    "observaciones": ("Observaciones reales cercanas (APRS, METAR, XEMA).", "lugar, km"),
+    "observaciones": ("Observaciones reales cercanas: estaciones (APRS, METAR, XEMA) y lo que han enviado personas en las últimas horas (lluvia, granizo, niebla…).", "lugar, km"),
+    "reportar": ("Propone enviar una observación de lo que la persona ve AHORA donde está (ella confirma con un botón): tipo despejado|nubes|llovizna|lluvia|"
+                 "chubasco|nieve|aguanieve|granizo|niebla|tormenta|viento|helada|calima, intensidad 1-3 y texto corto. Solo si dice lo que está viendo.",
+                 "tipo, intensidad, texto, lugar (por defecto aquí)"),
+    "activacion": ("Modo activación SOTA/POTA: para una cumbre o parque (referencia como EA3/BC-001 o ES-0140, o nombre/lugar) da el mejor tramo de 48 h "
+                   "(HF, VHF, satélites y tiempo para la antena), temperatura en la cumbre, repetidores, reglas y material. Con buscar=sí, lista las cumbres "
+                   "y parques cercanos.", "ref, lugar, programa (sota|pota|todos), buscar (sí/no)"),
     "propagacion": ("Propagación VHF/UHF (conductos, esporádica E) en un lugar.", "lugar"),
     "condiciones_hf": ("Índices solares y condiciones HF actuales.", ""),
     "repetidores": ("Repetidores de radioafición cercanos a un lugar.", "lugar, km, banda (2m|70cm…), modo (FM|DMR…)"),
@@ -410,6 +416,57 @@ async def ejecutar(env: Entorno, nombre: str, a: dict) -> dict:
                 r = await _api(env, "PATCH", f"/api/diario/{f['id']}", cuenta=True, json=cambios)
                 return {**out, "ok": True, "resultado": {k: r.get(k) for k in ("id", "nombre", "valoracion", "vuelta", "notas")}}
             raise ErrorHerramienta("Acción no válida: lista, apuntar, repasar, valorar o limites")
+        if nombre == "reportar":
+            from . import reportes
+            tipo = str(a.get("tipo") or "").strip().lower()
+            if tipo not in reportes.TIPOS:
+                raise ErrorHerramienta("Tipo no válido: " + ", ".join(reportes.TIPOS))
+            p = await resolver(env, a.get("lugar")) if a.get("lugar") and str(a.get("lugar")).lower() not in ("aquí", "aqui") else (env.viendo or env.casa)
+            if not p:
+                raise ErrorHerramienta("No sé dónde estás: activa la ubicación o di el lugar")
+            ob = {"tipo": tipo, "lat": round(p["lat"], 4), "lon": round(p["lon"], 4)}
+            if a.get("intensidad") not in (None, ""):
+                ob["intensidad"] = max(1, min(3, int(a["intensidad"])))
+            if a.get("texto"):
+                ob["texto"] = str(a["texto"])[:140]
+            out["lugar"] = p["name"]
+            out["tarjeta"] = {"tipo": "accion", "accion": "observacion", "lugar": p["name"], "observacion": ob}
+            return {**out, "ok": True, "resultado": {"propuesta": {**ob, "tipo_texto": reportes.TIPOS[tipo]},
+                                                     "nota": "Se le ha mostrado un botón «Enviar»; no se envía nada hasta que lo pulse. Las demás personas la verán 6 h, "
+                                                             "con la posición redondeada a ~1 km y sin su nombre. Díselo así."}}
+        if nombre == "activacion":
+            from . import activacion
+            prog = str(a.get("programa") or "todos").lower()
+            prog = prog if prog in ("sota", "pota", "todos") else "todos"
+            ref = str(a.get("ref") or "").strip().upper()
+            if not ref and a.get("lugar") and (activacion.REF_SOTA.match(str(a["lugar"]).strip().upper()) or activacion.REF_POTA.match(str(a["lugar"]).strip().upper())):
+                ref = str(a["lugar"]).strip().upper()
+            buscar = str(a.get("buscar") or "").lower() in ("sí", "si", "true", "1", "yes")
+            if not ref and a.get("lugar") and not buscar:
+                try:
+                    por_nombre = await asyncio.to_thread(activacion.por_nombre, str(a["lugar"]), 3)
+                except Exception:  # noqa: BLE001
+                    por_nombre = []
+                if por_nombre and prog in ("todos", por_nombre[0]["programa"]):
+                    ref = por_nombre[0]["ref"]
+            if ref and not buscar:
+                r = await _api(env, "GET", "/api/activacion", params={"ref": ref})
+            else:
+                p = await resolver(env, a.get("lugar"))
+                out["lugar"] = p["name"]
+                cerca = await _api(env, "GET", "/api/activacion/cerca", params={"lat": p["lat"], "lon": p["lon"], "km": 15 if not buscar else 30, "programa": prog})
+                if buscar or not cerca.get("lugares"):
+                    return {**out, "ok": True, "resultado": {"lugares": (cerca.get("lugares") or [])[:10], "cargando_sota": cerca.get("cargando_sota"),
+                                                             "nota": cerca.get("nota")}}
+                r = await _api(env, "GET", "/api/activacion", params={"ref": cerca["lugares"][0]["ref"]})
+            lg = r.get("lugar") or {}
+            out["lugar"] = f"{lg.get('ref') or ''} {lg.get('nombre') or ''}".strip()
+            res = {k: r.get(k) for k in ("lugar", "veredicto", "mejor_tramo", "solar", "repetidores", "vhf", "material", "reglas", "aviso")}
+            res["hoy"] = [{k: t.get(k) for k in ("desde", "total", "mejor", "campo")} for t in (r.get("hoy") or [])][:8]
+            if r.get("temp_cumbre_c"):
+                ts = [t for t in r["temp_cumbre_c"] if t is not None]
+                res["temp_cumbre_min_max_24h"] = [min(ts), max(ts)] if ts else None
+            return {**out, "ok": True, "resultado": res}
         if nombre == "conversaciones":
             if not env.sub:
                 raise ErrorHerramienta("Sin sesión no hay conversaciones guardadas")
@@ -482,7 +539,15 @@ async def ejecutar(env: Entorno, nombre: str, a: dict) -> dict:
         elif nombre == "actividad":
             r = await _api(env, "GET", "/api/activity", params={**c, "activity": str(a.get("actividad") or "")})
         elif nombre == "observaciones":
-            r = await _api(env, "GET", "/api/observations", params={**c, "km": min(max(float(a.get("km") or 40), 1), 150)})
+            km = min(max(float(a.get("km") or 40), 1), 150)
+            r = {"estaciones": await _api(env, "GET", "/api/observations", params={**c, "km": km})}
+            try:
+                from . import reportes
+                gente = await asyncio.to_thread(reportes.cerca, c["lat"], c["lon"], min(km, 50), reportes.VISIBLE_H, env.sub, 12)
+                r["de_personas"] = [{k: x[k] for k in ("tipo_texto", "intensidad", "texto", "hace_min", "dist_km")} for x in gente]
+                r["resumen_personas"] = reportes.resumen(gente)
+            except Exception as e:  # noqa: BLE001  (sin BD siguen las estaciones)
+                log.warning("observaciones de personas: %s", e)
         elif nombre == "propagacion":
             r = await _api(env, "GET", "/api/propagation", params=c)
         elif nombre == "repetidores":
@@ -567,7 +632,7 @@ ETIQUETAS = {"buscar_lugar": "Búsqueda de lugar", "prevision": "Previsión de m
              "satelites": "Pasos de satélite", "astro": "Sol y luna", "portatil": "Operación portátil", "ventanas_radio": "Ventanas de radio",
              "locator": "Locator", "anotar_qso": "Anotar contacto", "probabilidades": "Probabilidades (conjuntos)",
              "proximas_horas": "Próximas 3 horas", "acierto_modelos": "Acierto de los modelos", "cluster_dx": "Clúster DX", "aprs_cerca": "APRS cercano",
-             "planificar_salida": "Planificador de salidas", "parte_salida": "Parte de salida", "diario_salidas": "Diario de salidas", "crear_alerta": "Crear alerta", "avisar_paso": "Aviso de paso", "recordar": "Recordar preferencia", "guardar_lugar": "Guardar lugar", "usar_como_mi_ubicacion": "Mi ubicación"}
+             "planificar_salida": "Planificador de salidas", "parte_salida": "Parte de salida", "reportar": "Enviar observación", "activacion": "Activación SOTA/POTA", "diario_salidas": "Diario de salidas", "crear_alerta": "Crear alerta", "avisar_paso": "Aviso de paso", "recordar": "Recordar preferencia", "guardar_lugar": "Guardar lugar", "usar_como_mi_ubicacion": "Mi ubicación"}
 
 
 def resumen_uso(res: list[dict]) -> list[dict]:

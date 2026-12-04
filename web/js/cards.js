@@ -83,6 +83,7 @@ export function dataCard(c, m, k) {
       qso: ["Anotar en el cuaderno QSL", qsoTxt(c.qso), "Anotar", "Anotado en tu cuaderno"],
       paso: ["Aviso de paso", pasoTxt(c.paso, c.lugar), "Avisarme", "Aviso programado"],
       alerta: ["Crear alerta", `¿Creo la alerta <b>«${esc(c.alerta?.nombre || c.lugar)}»</b>? <small>Llega como notificación a tus dispositivos con las notificaciones activadas. Puedes verla y borrarla en Ajustes → Avisos.</small>`, "Crear alerta", "Alerta creada"],
+      observacion: ["Enviar observación", `¿Envío <b>«${esc(c.observacion?.tipo || "")}${c.observacion?.intensidad ? " " + "·".repeat(c.observacion.intensidad) : ""}»</b> en ${esc(short(c.lugar))}? <small>Las demás personas la verán 6 h, con la posición redondeada a ~1 km y sin tu nombre.</small>`, "Enviar", "Observación enviada"],
       memoria: ["Recordar preferencia", `¿Quieres que recuerde esto para futuras respuestas? <b>«${esc(c.memoria?.texto || c.lugar)}»</b> <small>Puedes verlo y borrarlo en Ajustes → Memoria.</small>`, "Recordar", "Anotado en tu memoria"],
     }[c.accion] || ["Acción", "", "Hacer", "Hecho"];
     return `<div class="dcard act" ${at}><div class="dc-h"><span>${T[0]}</span></div>
@@ -130,6 +131,7 @@ export async function accion(tipo, c) {
   }
   if (tipo === "paso") return programarPaso(c.paso);
   if (tipo === "alerta") { await api("/api/alertas", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(c.alerta) }); return "Alerta creada"; }
+  if (tipo === "observacion") { await api("/api/observaciones", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(c.observacion) }); return "Observación enviada"; }
   if (tipo === "memoria") { await api("/api/me/memoria/notas", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(c.memoria) }); return "Anotado en tu memoria"; }
   const lat = +(+c.lat).toFixed(4), lon = +(+c.lon).toFixed(4), name = short(c.lugar);
   if (tipo === "favorito") {
