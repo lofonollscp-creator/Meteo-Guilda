@@ -213,6 +213,8 @@ def delete_me(request: Request):
     diario.borrar_de(user["sub"])            # diario de salidas
     from . import mis_actividades
     mis_actividades.borrar_de(user["sub"])   # actividades con sus límites (sus alertas se borran con alertas.borrar_de)
+    from . import energia
+    energia.borrar_de(user["sub"])           # placas y consumo típico
     reportes.borrar_de(user["sub"])          # observaciones enviadas (y sus fotos)
     push.borrar_de(user["sub"])          # dispositivos de notificaciones
     alertas.borrar_de(user["sub"])       # alertas de radio y salidas, sus límites y lo enviado

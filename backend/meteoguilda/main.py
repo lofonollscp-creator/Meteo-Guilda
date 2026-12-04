@@ -32,6 +32,7 @@ from . import ahora as ahora_mod
 from . import radar as radar_mod
 from . import ensemble as ensemble_mod
 from . import push, reglas, memoria, configuracion, uso_ia, estado as estado_mod
+from . import energia as energia_mod
 from . import activacion, alertas, clima, es_vhf, mar_parte, mis_actividades, aprs_vivo, conversaciones, descargas, diario, momento, partes, reportes, rutas_guardadas, qsl_servicios, salidas
 from . import mar as mar_mod
 from . import comparar as comparar_mod
@@ -252,7 +253,8 @@ def fuentes_alertas(http: httpx.AsyncClient) -> alertas.Fuentes:
                            tropo=lambda la, lo: tropo_cacheada(http, la, lo), solar=lambda: radio.solar(http), pasos=pasos,
                            avisos=lambda: avisos_mod.todos(http),
                            ensemble=lambda la, lo: ensemble_mod.obtener(http, la, lo, verif.lugar_de(la, lo), cuota_om.estado),
-                           es=lambda banda: es_vhf.spots(http, banda))
+                           es=lambda banda: es_vhf.spots(http, banda),
+                           energia=lambda la, lo, kwp, inc, ori: energia_mod.datos(http, la, lo, {"kwp": kwp, "inclinacion": inc, "orientacion": ori}))
 
 
 async def cuota_loop(cada: float = 120):
@@ -330,6 +332,7 @@ app.include_router(mis_actividades.router)
 app.include_router(mar_parte.router)
 app.include_router(clima.router)
 app.include_router(es_vhf.router)
+app.include_router(energia_mod.router)
 app.include_router(reportes.router)
 app.include_router(momento.router)
 app.include_router(qsl_servicios.router)
