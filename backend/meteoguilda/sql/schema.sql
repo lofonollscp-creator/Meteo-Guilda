@@ -169,6 +169,9 @@ CREATE TABLE IF NOT EXISTS rutas_guardadas (
   creada TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS rutas_guardadas_sub ON rutas_guardadas (sub);
+-- las importadas de un GPX guardan su traza ([[lat, lon], …] ≤ 600 puntos) y su longitud
+ALTER TABLE rutas_guardadas ADD COLUMN IF NOT EXISTS traza JSONB;
+ALTER TABLE rutas_guardadas ADD COLUMN IF NOT EXISTS distancia_km REAL;
 
 -- Alertas de radioaficionado y salidas (ver alertas.py): de la PERSONA (llegan a todos sus dispositivos con notificaciones), con tope diario y silencio
 CREATE TABLE IF NOT EXISTS alertas_prefs (
@@ -193,6 +196,20 @@ CREATE TABLE IF NOT EXISTS conversaciones (
   PRIMARY KEY (sub, id)
 );
 CREATE INDEX IF NOT EXISTS conversaciones_recientes ON conversaciones (sub, actualizada DESC);
+
+-- Partes de salida compartidos por enlace (ver partes.py): token aleatorio, caducan a los 7 días
+CREATE TABLE IF NOT EXISTS partes (
+  token TEXT PRIMARY KEY, sub TEXT, datos JSONB NOT NULL, creado TIMESTAMPTZ NOT NULL DEFAULT now(), caduca TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX IF NOT EXISTS partes_sub ON partes (sub, creado DESC);
+
+-- Diario de salidas (ver diario.py): lo previsto en cada punto a su hora de paso, lo medido después (repaso), valoración y si te diste la vuelta
+CREATE TABLE IF NOT EXISTS diario (
+  id BIGSERIAL PRIMARY KEY, sub TEXT NOT NULL, nombre TEXT NOT NULL, inicio TIMESTAMPTZ NOT NULL, fin TIMESTAMPTZ, ruta_id BIGINT,
+  puntos JSONB NOT NULL DEFAULT '[]'::jsonb, repaso JSONB, valoracion SMALLINT, vuelta BOOLEAN NOT NULL DEFAULT false, notas TEXT,
+  creada TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS diario_sub ON diario (sub, inicio DESC);
 
 -- Cuaderno conectado (ver qsl_servicios.py): qué se ha subido y confirmado en LoTW, eQSL y QRZ, y las credenciales CIFRADAS de cada persona
 ALTER TABLE qsos ADD COLUMN IF NOT EXISTS servicios JSONB NOT NULL DEFAULT '{}'::jsonb;

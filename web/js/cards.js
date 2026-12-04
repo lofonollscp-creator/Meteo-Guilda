@@ -70,6 +70,12 @@ export function dataCard(c, m, k) {
       <div class="lv${c.nivel ?? 0}"><b>${NIVEL[c.nivel ?? 0] || "–"}</b><small>${esc(fmtTxt(c.texto || "meteo").slice(0, 60))}</small></div></div>
       <div class="dc-acts"><button type="button" data-act="ask" data-q="¿Y si salgo antes o más tarde?">${icon("clock", 14)} ¿Y si salgo antes?</button></div></div>`;
   }
+  if (c.tipo === "parte" && /^https?:\/\/|^\//.test(c.enlace || "")) {
+    const horas = [["Salida", c.salida], ["Hora límite", c.hora_limite]].filter(([, v]) => v).map(([k, v]) => `<div><b>${esc(v)}</b><small>${k}</small></div>`).join("");
+    return `<div class="dcard" ${at}><div class="dc-h"><span>Parte · ${esc(c.lugar)}</span><a href="${esc(c.enlace)}" target="_blank" rel="noopener">Abrir ${icon("right", 12)}</a></div>
+      <div class="dc-route">${horas}<div class="lv${c.nivel ?? 0}"><b>${NIVEL[c.nivel ?? 0] || "–"}</b><small>caduca en ${+c.caduca_en_dias || 7} días</small></div></div>
+      <p class="muted"><small>Enlace público: lo ve cualquiera que lo tenga, sin cuenta.</small></p></div>`;
+  }
   if (c.tipo === "accion") {
     const T = {
       favorito: ["Guardar en favoritos", `¿Guardo <b>${esc(short(c.lugar))}</b> en tus lugares?`, "Guardar", "Guardado"],

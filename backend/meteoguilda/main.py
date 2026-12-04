@@ -32,7 +32,7 @@ from . import ahora as ahora_mod
 from . import radar as radar_mod
 from . import ensemble as ensemble_mod
 from . import push, reglas, memoria, configuracion, uso_ia, estado as estado_mod
-from . import alertas, aprs_vivo, conversaciones, descargas, rutas_guardadas, qsl_servicios, salidas
+from . import alertas, aprs_vivo, conversaciones, descargas, diario, partes, rutas_guardadas, qsl_servicios, salidas
 from . import mar as mar_mod
 from . import comparar as comparar_mod
 from . import cuota as cuota_mod
@@ -323,6 +323,8 @@ app.include_router(memoria.router)
 app.include_router(alertas.router)
 app.include_router(rutas_guardadas.router)
 app.include_router(conversaciones.router)
+app.include_router(partes.router)
+app.include_router(diario.router)
 app.include_router(qsl_servicios.router)
 app.include_router(descargas.router)
 app.include_router(aprs_vivo.router)
@@ -900,6 +902,7 @@ class Pt(BaseModel):
 class RouteReq(BaseModel):
     waypoints: list[Pt] = Field(default_factory=list, max_length=10)
     gpx: str | None = Field(None, max_length=3_000_000)
+    ruta_id: int | None = None                  # una ruta guardada (con su traza si vino de un GPX); requiere sesión
     mode: Literal["foot", "car"] = "foot"
     depart: datetime | None = None
     ia: bool = False
@@ -911,9 +914,15 @@ async def route(request: Request, req: RouteReq):
     dep = req.depart
     if dep is not None and dep.tzinfo is None:
         dep = dep.replace(tzinfo=timezone.utc)
+    wps, traza, mode = [(p.lat, p.lon) for p in req.waypoints], None, req.mode
+    if req.ruta_id is not None:
+        r = await asyncio.to_thread(rutas_guardadas.una, account.current(request)["sub"], req.ruta_id)
+        if not r:
+            raise HTTPException(404, "No existe esa ruta guardada")
+        wps, traza = [(w["lat"], w["lon"]) for w in r["waypoints"]], r.get("traza")
+        mode = "car" if r["modo"] == "car" else "foot"
     try:
-        res = await routing.plan(H(request), waypoints=[(p.lat, p.lon) for p in req.waypoints], gpx=req.gpx,
-                                 mode=req.mode, depart=dep)
+        res = await routing.plan(H(request), waypoints=wps, gpx=req.gpx, mode=mode, depart=dep, coords=traza)
     except ValueError as e:
         raise HTTPException(422, str(e)) from e
     except (httpx.HTTPError, RuntimeError) as e:
@@ -926,7 +935,7 @@ async def route(request: Request, req: RouteReq):
     except Exception as e:  # noqa: BLE001
         log.warning("balizas/repetidores en ruta: %s", e)
         res["balizas"], res["repetidores"] = [], []
-    res["salida_por_tramos"] = salidas.analizar(res, "monte" if req.mode == "foot" else "carretera")      # semáforo por tramos y equipo (reglas, sin coste)
+    res["salida_por_tramos"] = salidas.analizar(res, "monte" if mode == "foot" else "carretera")      # semáforo por tramos y equipo (reglas, sin coste)
     res["lectura"] = None
     s_cfg = account.config_for(request) if req.ia else None
     if req.ia and s_cfg[0]["ai_enabled"]:
@@ -956,12 +965,12 @@ async def salida_por_tramos(request: Request, req: SalidaReq):
     Con `ruta_id` usa una ruta guardada (y su modo, si no das `perfil`); si no, `waypoints`. En mar, tramos en línea recta a `nudos`."""
     limit(request, "route")
     wps, perfil = [(p.lat, p.lon) for p in req.waypoints], req.perfil
-    nombre = None
+    nombre, traza = None, None
     if req.ruta_id is not None:
         r = await asyncio.to_thread(rutas_guardadas.una, account.current(request)["sub"], req.ruta_id)
         if not r:
             raise HTTPException(404, "No existe esa ruta guardada")
-        wps, nombre = [(w["lat"], w["lon"]) for w in r["waypoints"]], r["nombre"]
+        wps, nombre, traza = [(w["lat"], w["lon"]) for w in r["waypoints"]], r["nombre"], r.get("traza")
         perfil = perfil or {"foot": "monte", "car": "carretera", "sea": "mar"}[r["modo"]]
     perfil = perfil or "monte"
     if len(wps) < 2:
@@ -971,7 +980,7 @@ async def salida_por_tramos(request: Request, req: SalidaReq):
         if perfil == "mar":
             out = await salidas.plan_mar(H(request), wps, dep, req.nudos)
         else:
-            res = await routing.plan(H(request), waypoints=wps, gpx=None, mode=salidas.PERFILES[perfil], depart=dep)
+            res = await routing.plan(H(request), waypoints=wps, gpx=None, mode=salidas.PERFILES[perfil], depart=dep, coords=traza)
             try:
                 res["repetidores"] = await asyncio.to_thread(radio.repeaters_along, [(la, lo) for lo, la in res["geometria"]])
             except Exception:  # noqa: BLE001

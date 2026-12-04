@@ -33,6 +33,14 @@
 	handle /api/descargar/* {
 		reverse_proxy api:8000
 	}
+	# Partes de salida compartidos con el grupo: token aleatorio de 128 bits que caduca a los 7 días (ver partes.py); solo GET.
+	@parte {
+		path /api/parte/*
+		method GET
+	}
+	handle @parte {
+		reverse_proxy api:8000
+	}
 	# Servidor MCP: valida su propio token (OAuth o MG_MCP_TOKEN) y anuncia dónde autenticarse.
 	handle /mcp* {
 		reverse_proxy mcp:8001

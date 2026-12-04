@@ -208,6 +208,9 @@ def delete_me(request: Request):
     user = current(request)
     from . import alertas, conversaciones, push, qsl_servicios, rutas_guardadas
     conversaciones.borrar_de(user["sub"])    # conversaciones con el asistente guardadas en la cuenta
+    from . import diario, partes
+    partes.borrar_de(user["sub"])            # partes de salida compartidos
+    diario.borrar_de(user["sub"])            # diario de salidas
     push.borrar_de(user["sub"])          # dispositivos de notificaciones
     alertas.borrar_de(user["sub"])       # alertas de radio y salidas, sus límites y lo enviado
     rutas_guardadas.borrar_de(user["sub"])

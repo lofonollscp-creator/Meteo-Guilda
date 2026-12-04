@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import re
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -35,7 +36,8 @@ CATALOGO: dict[str, tuple[str, str]] = {
     "mar": ("Estado del mar: oleaje, periodo, agua (costa).", "lugar"),
     "comparar": ("Compara 2-4 lugares (cifras de 48 h y veredicto).", "lugares (lista de nombres)"),
     "actividad": ("Mejores ventanas para senderismo, ciclismo, dron, colada, estrellas o playa.", "actividad, lugar"),
-    "ruta": ("Ruta a pie o en coche entre lugares con la meteo a la hora de paso y nivel de riesgo.", "desde, hasta, modo (foot|car), vias (lista opcional)"),
+    "ruta": ("Ruta a pie o en coche entre lugares con la meteo a la hora de paso y nivel de riesgo. Con ruta_guardada usa una ruta suya (también las importadas de GPX).",
+             "desde, hasta, modo (foot|car), vias (lista opcional), ruta_guardada (nombre, en vez de desde/hasta), salida (ISO opcional)"),
     "observaciones": ("Observaciones reales cercanas (APRS, METAR, XEMA).", "lugar, km"),
     "propagacion": ("Propagación VHF/UHF (conductos, esporádica E) en un lugar.", "lugar"),
     "condiciones_hf": ("Índices solares y condiciones HF actuales.", ""),
@@ -57,7 +59,14 @@ CATALOGO: dict[str, tuple[str, str]] = {
     "cluster_dx": ("Spots recientes del clúster DX (quién se oye y dónde).", "banda (20m, 40m…), modo (CW, SSB, FT8…)"),
     "aprs_cerca": ("Estaciones APRS activas cerca de un lugar (móviles, fijas, meteo).", "lugar, km"),
     "planificar_salida": ("Semáforo por tramos de una salida a la montaña, en carretera o en el mar, con mejor hora de salida y equipo.",
-                          "desde, hasta, perfil (monte|carretera|mar), salida (ISO opcional)"),
+                          "desde, hasta, perfil (monte|carretera|mar), salida (ISO opcional), ruta_guardada (nombre de una ruta suya, en vez de desde/hasta)"),
+    "parte_salida": ("Crea un PARTE DE SALIDA para compartir con el grupo: enlace público (sin cuenta, caduca en 7 días) con hora de salida, llegada y hora "
+                     "límite para darse la vuelta, ocaso, tramos críticos, avisos oficiales, equipo y plan B. Dile que el enlace lo ve quien lo tenga.",
+                     "ruta_guardada o desde/hasta/vias, modo (foot|car), salida (ISO), grupo, plan_b, titulo"),
+    "diario_salidas": ("Diario de salidas de la persona: accion lista (sus salidas), apuntar (guarda una salida con lo que prevé la previsión a su hora de paso), "
+                       "repasar (compara lo previsto con lo medido por las estaciones cercanas y da un veredicto), valorar (valoracion 1-5, vuelta si se dio la vuelta) "
+                       "o limites (con qué rachas, frío y lluvia previstos disfrutó o se dio la vuelta).",
+                       "accion, nombre, ruta_guardada o desde/hasta, inicio (ISO), valoracion (1-5), vuelta (sí/no), notas"),
     "crear_alerta": ("Propone crear una alerta (ella confirma con un botón): tiempo en un lugar (variable viento|racha|lluvia|oleaje|helada|calor|nieve|aviso y umbral "
                      "en km/h, mm, m, °C (helada: salta si la mínima baja hasta ese valor, p. ej. 0), cm de nieve o nivel 1-3) o condiciones de HF "
                      "(modo mejora|tormenta, kp para tormenta, o modo banda con banda 160m…10m y lugar: avisa cuando esa banda se abre allí).",
@@ -136,8 +145,13 @@ class ErrorHerramienta(Exception):
     pass
 
 
-async def _api(env: Entorno, method: str, path: str, **kw) -> Any:
+async def _api(env: Entorno, method: str, path: str, cuenta: bool = False, **kw) -> Any:
+    """Llamada interna a la API. Con `cuenta`, en nombre de la persona (sus rutas guardadas, su diario), igual que el MCP."""
     h = {"x-forwarded-for": env.ip} if env.ip else {}
+    if cuenta:
+        if not env.sub:
+            raise ErrorHerramienta("Esto es de tu cuenta: inicia sesión en Guilda")
+        h |= {"x-admin-token": os.environ.get("MG_ADMIN_TOKEN", ""), "x-act-as": env.sub}
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=env.app), base_url="http://asistente", timeout=60, headers=h) as c:
         r = await c.request(method, path, **kw)
     if r.status_code >= 400:
@@ -198,6 +212,30 @@ def lugar_de_contexto(texto: str, env: "Entorno") -> dict | None:
     """El lugar al que se refiere la pregunta cuando no nombra otro: «aquí/mi ubicación» -> Mi ubicación; si no, el que se está viendo."""
     aqui = re.search(r"\baqu[ií]\b|mi ubicaci[oó]n|donde estoy|\bcasa\b", texto or "", re.I)
     return (env.casa or env.viendo) if aqui else (env.viendo or env.casa)
+
+
+async def _ruta_guardada(env: Entorno, nombre: Any) -> dict:
+    from . import rutas_guardadas
+    if not env.sub:
+        raise ErrorHerramienta("Las rutas guardadas son de tu cuenta: inicia sesión en Guilda")
+    r = await asyncio.to_thread(rutas_guardadas.por_nombre, env.sub, str(nombre or ""))
+    if not r:
+        mias = [x["nombre"] for x in await asyncio.to_thread(rutas_guardadas.de_persona, env.sub)][:12]
+        raise ErrorHerramienta(f"No tienes ninguna ruta guardada que se llame «{nombre}»" + (f". Tus rutas: {', '.join(mias)}" if mias else ""))
+    return r
+
+
+async def _puntos_o_ruta(env: Entorno, a: dict) -> tuple[dict, list[dict], str]:
+    """(campos para la API: ruta_id o waypoints, lugares resueltos, nombre para mostrar)."""
+    if a.get("ruta_guardada"):
+        r = await _ruta_guardada(env, a["ruta_guardada"])
+        return {"ruta_id": r["id"]}, [], r["nombre"]
+    ps = await asyncio.gather(*(resolver(env, x) for x in [a.get("desde"), *(a.get("vias") or []), a.get("hasta")] if x))
+    if len(ps) < 2:
+        raise ErrorHerramienta("Indica desde dónde y hasta dónde, o el nombre de una ruta guardada")
+    for p in ps:
+        _lug(env, p)
+    return {"waypoints": [{"lat": p["lat"], "lon": p["lon"], "nombre": p["name"][:80]} for p in ps]}, ps, " → ".join(p["name"] for p in ps)
 
 
 def _m(x, k="mean"):
@@ -266,13 +304,13 @@ async def ejecutar(env: Entorno, nombre: str, a: dict) -> dict:
             out["tarjeta"] = tarjeta_comparar(r)
             return {**out, "ok": True, "resultado": r}
         if nombre == "ruta":
-            pts = [a.get("desde"), *(a.get("vias") or []), a.get("hasta")]
-            ps = await asyncio.gather(*(resolver(env, x) for x in pts))
-            body = {"waypoints": [{"lat": p["lat"], "lon": p["lon"]} for p in ps], "mode": "car" if a.get("modo") == "car" else "foot"}
-            out["lugar"] = " → ".join(p["name"] for p in ps)
-            for p in ps:
-                _lug(env, p)
-            r = await _api(env, "POST", "/api/route", json=body)
+            campos, _, out["lugar"] = await _puntos_o_ruta(env, a)
+            body = {**campos, "mode": "car" if a.get("modo") == "car" else "foot"}
+            if body.get("waypoints"):
+                body["waypoints"] = [{"lat": w["lat"], "lon": w["lon"]} for w in body["waypoints"]]
+            if a.get("salida"):
+                body["depart"] = str(a["salida"])
+            r = await _api(env, "POST", "/api/route", cuenta="ruta_id" in body, json=body)
             r = {k: r.get(k) for k in ("modo", "distancia_km", "duracion_min", "ascenso_m", "descenso_m", "salida", "nivel_global", "nivel_texto", "ventanas", "muestras")}
             r["muestras"] = [{k: m.get(k) for k in ("d_km", "ele", "t", "nivel", "motivos")} for m in (r.get("muestras") or [])][:8]
             out["tarjeta"] = {"tipo": "ruta", "lugar": out["lugar"], "km": r.get("distancia_km"), "min": r.get("duracion_min"), "asc": r.get("ascenso_m"),
@@ -309,20 +347,69 @@ async def ejecutar(env: Entorno, nombre: str, a: dict) -> dict:
                  "nota": r.get("nota")}
             return {**out, "ok": True, "resultado": r}
         if nombre == "planificar_salida":
-            ps = await asyncio.gather(*(resolver(env, x) for x in [a.get("desde"), *(a.get("vias") or []), a.get("hasta")] if x))
-            if len(ps) < 2:
-                raise ErrorHerramienta("Indica desde dónde y hasta dónde")
-            body: dict = {"waypoints": [{"lat": p["lat"], "lon": p["lon"]} for p in ps]}
+            campos, _, out["lugar"] = await _puntos_o_ruta(env, a)
+            body: dict = dict(campos)
+            if body.get("waypoints"):
+                body["waypoints"] = [{"lat": w["lat"], "lon": w["lon"]} for w in body["waypoints"]]
             if a.get("perfil") in ("monte", "carretera", "mar"):
                 body["perfil"] = a["perfil"]
             if a.get("salida"):
                 body["depart"] = str(a["salida"])
-            out["lugar"] = " → ".join(p["name"] for p in ps)
-            for p in ps:
-                _lug(env, p)
-            r = await _api(env, "POST", "/api/salidas", json=body)
+            r = await _api(env, "POST", "/api/salidas", cuenta="ruta_id" in body, json=body)
             r = {k: r.get(k) for k in ("perfil", "disponible", "motivo", "nivel", "texto", "mejor_ventana", "equipo", "tramos_criticos", "nota")}
             return {**out, "ok": True, "resultado": r}
+        if nombre == "parte_salida":
+            campos, _, out["lugar"] = await _puntos_o_ruta(env, a)
+            body = {**campos, "modo": "car" if a.get("modo") == "car" else "foot", "salida": str(a["salida"]) if a.get("salida") else None,
+                    **{k: str(a[v])[:n] for k, v, n in (("grupo", "grupo", 80), ("plan_b", "plan_b", 400), ("titulo", "titulo", 80), ("notas", "notas", 600)) if a.get(v)}}
+            r = await _api(env, "POST", "/api/partes", cuenta=bool(env.sub), json=body)
+            pt = r.get("parte") or {}
+            out["tarjeta"] = {"tipo": "parte", "lugar": pt.get("titulo") or out["lugar"], "enlace": r.get("enlace"), "nivel": (pt.get("nivel") or {}).get("nivel"),
+                              "salida": pt.get("salida"), "llegada": pt.get("llegada"), "hora_limite": pt.get("hora_limite"), "caduca_en_dias": r.get("caduca_en_dias")}
+            res = {k: pt.get(k) for k in ("titulo", "dia", "salida", "llegada", "hora_limite", "motivo_hora_limite", "ocaso", "margen_luz_min", "nivel",
+                                          "tramos_criticos", "equipo", "avisos", "plan_b")}
+            return {**out, "ok": True, "resultado": {**res, "enlace": r.get("enlace"),
+                                                     "nota": "Enlace público durante 7 días: quien lo tenga lo ve sin cuenta. Dáselo tal cual."}}
+        if nombre == "diario_salidas":
+            if not env.sub:
+                raise ErrorHerramienta("El diario de salidas es de tu cuenta: inicia sesión en Guilda")
+            acc = str(a.get("accion") or "lista").lower()
+            if acc == "lista":
+                r = await _api(env, "GET", "/api/diario", cuenta=True)
+                return {**out, "ok": True, "resultado": (r.get("salidas") or [])[:15]}
+            if acc in ("limites", "límites"):
+                return {**out, "ok": True, "resultado": await _api(env, "GET", "/api/diario/limites", cuenta=True)}
+            if acc == "apuntar":
+                campos, ps, lugar = await _puntos_o_ruta(env, a)
+                ini = str(a.get("inicio") or a.get("salida") or datetime.now(timezone.utc).isoformat())
+                body = {"nombre": str(a.get("nombre") or lugar)[:80], "inicio": ini, "modo": "car" if a.get("modo") == "car" else "foot",
+                        "ruta_id": campos.get("ruta_id"), "muestras": [{"lat": w["lat"], "lon": w["lon"]} for w in campos.get("waypoints") or []],
+                        "notas": str(a["notas"])[:600] if a.get("notas") else None}
+                if a.get("valoracion") not in (None, ""):
+                    body["valoracion"] = max(1, min(5, int(a["valoracion"])))
+                body["vuelta"] = str(a.get("vuelta") or "").lower() in ("true", "sí", "si", "1", "yes")
+                out["lugar"] = lugar
+                r = await _api(env, "POST", "/api/diario", cuenta=True, json=body)
+                return {**out, "ok": True, "resultado": {k: r.get(k) for k in ("id", "nombre", "inicio", "con_prevision", "valoracion", "vuelta")}}
+            from . import diario
+            f = await asyncio.to_thread(diario.ultima, env.sub, a.get("nombre")) if env.sub else None
+            if not f:
+                raise ErrorHerramienta("No encuentro esa salida en tu diario")
+            out["lugar"] = f["nombre"]
+            if acc == "repasar":
+                r = await _api(env, "POST", f"/api/diario/{f['id']}/repaso", cuenta=True)
+                return {**out, "ok": True, "resultado": {"nombre": r["nombre"], "inicio": r["inicio"], **(r.get("repaso") or {})}}
+            if acc == "valorar":
+                cambios = {}
+                if a.get("valoracion") not in (None, ""):
+                    cambios["valoracion"] = max(1, min(5, int(a["valoracion"])))
+                if a.get("vuelta") not in (None, ""):
+                    cambios["vuelta"] = str(a["vuelta"]).lower() in ("true", "sí", "si", "1", "yes")
+                if a.get("notas"):
+                    cambios["notas"] = str(a["notas"])[:600]
+                r = await _api(env, "PATCH", f"/api/diario/{f['id']}", cuenta=True, json=cambios)
+                return {**out, "ok": True, "resultado": {k: r.get(k) for k in ("id", "nombre", "valoracion", "vuelta", "notas")}}
+            raise ErrorHerramienta("Acción no válida: lista, apuntar, repasar, valorar o limites")
         if nombre == "conversaciones":
             if not env.sub:
                 raise ErrorHerramienta("Sin sesión no hay conversaciones guardadas")
@@ -480,7 +567,7 @@ ETIQUETAS = {"buscar_lugar": "Búsqueda de lugar", "prevision": "Previsión de m
              "satelites": "Pasos de satélite", "astro": "Sol y luna", "portatil": "Operación portátil", "ventanas_radio": "Ventanas de radio",
              "locator": "Locator", "anotar_qso": "Anotar contacto", "probabilidades": "Probabilidades (conjuntos)",
              "proximas_horas": "Próximas 3 horas", "acierto_modelos": "Acierto de los modelos", "cluster_dx": "Clúster DX", "aprs_cerca": "APRS cercano",
-             "planificar_salida": "Planificador de salidas", "crear_alerta": "Crear alerta", "avisar_paso": "Aviso de paso", "recordar": "Recordar preferencia", "guardar_lugar": "Guardar lugar", "usar_como_mi_ubicacion": "Mi ubicación"}
+             "planificar_salida": "Planificador de salidas", "parte_salida": "Parte de salida", "diario_salidas": "Diario de salidas", "crear_alerta": "Crear alerta", "avisar_paso": "Aviso de paso", "recordar": "Recordar preferencia", "guardar_lugar": "Guardar lugar", "usar_como_mi_ubicacion": "Mi ubicación"}
 
 
 def resumen_uso(res: list[dict]) -> list[dict]:
