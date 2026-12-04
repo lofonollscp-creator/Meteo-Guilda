@@ -21,7 +21,7 @@ from fastapi.responses import JSONResponse
 from . import errores_en
 
 log = logging.getLogger("meteoguilda.seguridad")
-PUBLICAS = ("/api/auth/", "/api/oauth/", "/api/health", "/api/descargar/", "/.well-known/")
+PUBLICAS = ("/api/auth/", "/api/oauth/", "/api/health", "/api/descargar/", "/api/parte/", "/.well-known/")   # /api/parte/{token}: partes de salida compartidos (solo GET, token de 128 bits)
 INSEGUROS = {"POST", "PUT", "PATCH", "DELETE"}
 
 

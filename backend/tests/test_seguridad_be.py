@@ -62,8 +62,11 @@ def test_toda_la_api_exige_sesion_salvo_lo_publico(seg):
             abiertas.append(f"{m} {path} → {r.status_code}")
     assert not abiertas, abiertas
     publicas = sorted({p for _, p in _rutas_api() if seguridad.publica(p)})
-    assert all(p.startswith(("/api/auth/", "/api/oauth/", "/api/health", "/api/descargar/")) for p in publicas), publicas
+    assert all(p.startswith(("/api/auth/", "/api/oauth/", "/api/health", "/api/descargar/", "/api/parte/")) for p in publicas), publicas
     assert c.get("/api/health", headers=PROXY).status_code == 200
+    # un parte compartido se abre sin sesión (404 si el token no existe), pero crear o listar partes sí la exige
+    assert c.get("/api/parte/AAAAAAAAAAAAAAAAAAAAAA", headers=PROXY).status_code == 404
+    assert c.get("/api/partes", headers=PROXY).status_code == 401
 
 
 def test_con_sesion_se_entra_y_una_sesion_caducada_o_falsa_no(seg):
