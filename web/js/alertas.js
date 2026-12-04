@@ -10,18 +10,19 @@ let sats = null;
 function describe(a, rutas) {
   const p = a.params, lugar = p.nombre ? ` · ${p.nombre}` : "";
   if (a.tipo === "tropo") return `Tropo VHF/UHF: ${p.nivel}${lugar}`;
-  if (a.tipo === "hf") return p.modo === "tormenta" ? `HF: tormenta con Kp ≥ ${p.kp_min}` : `HF: flujo solar ≥ ${p.sfi_min} y Kp ≤ ${p.kp_max}`;
+  if (a.tipo === "hf") return p.modo === "banda" ? `HF: ${p.banda} ${p.nivel === "abierta" ? "abierta" : "buena o abierta"}${lugar}` : p.modo === "tormenta" ? `HF: tormenta con Kp ≥ ${p.kp_min}` : `HF: flujo solar ≥ ${p.sfi_min} y Kp ≤ ${p.kp_max}`;
   if (a.tipo === "parte") return `Parte del día a partir de las ${String(p.hora).padStart(2, "0")}:00${lugar}`;
   if (a.tipo === "satelite") return `Satélites ${p.norad.map((n) => sats?.find((s) => s.norad === n)?.nombre || n).join(", ")} · ≥ ${p.min_el}° · ${p.antelacion_min} min antes${lugar}`;
-  const v = { viento: "Viento", racha: "Rachas", lluvia: "Lluvia 24 h", oleaje: "Oleaje", aviso: "Aviso oficial" }[p.variable] || p.variable;
-  const u = p.variable === "aviso" ? (p.umbral >= 3 ? "rojo" : p.umbral >= 2 ? "naranja o más" : "amarillo o más") : `≥ ${p.umbral} ${{ viento: "km/h", racha: "km/h", lluvia: "mm", oleaje: "m" }[p.variable]}`;
+  const v = { viento: "Viento", racha: "Rachas", lluvia: "Lluvia 24 h", oleaje: "Oleaje", aviso: "Aviso oficial", helada: "Helada (mínima)", calor: "Calor (máxima)", nieve: "Nieve 24 h" }[p.variable] || p.variable;
+  const u = p.variable === "aviso" ? (p.umbral >= 3 ? "rojo" : p.umbral >= 2 ? "naranja o más" : "amarillo o más")
+    : `${p.variable === "helada" ? "≤" : "≥"} ${p.umbral} ${{ viento: "km/h", racha: "km/h", lluvia: "mm", oleaje: "m", helada: "°C", calor: "°C", nieve: "cm" }[p.variable]}`;
   if (a.tipo === "ruta") return `Ruta «${rutas.find((r) => r.id === p.ruta_id)?.nombre || p.ruta_id}»: ${v} ${u}`;
   return `${v} ${u}${lugar}`;
 }
 
 function campos(tipo, rutas, q) {
   const sinQth = '<p class="note">Fija «Mi ubicación» en la pestaña Cuenta: estas alertas usan tu QTH.</p>';
-  const variable = `<div class="field" style="margin:0"><label for="al-var">Qué</label><select id="al-var"><option value="racha">Rachas (km/h)</option><option value="viento">Viento (km/h)</option><option value="lluvia">Lluvia en 24 h (mm)</option><option value="oleaje">Oleaje (m)</option><option value="aviso">Aviso oficial de AEMET</option></select></div>
+  const variable = `<div class="field" style="margin:0"><label for="al-var">Qué</label><select id="al-var"><option value="racha">Rachas (km/h)</option><option value="viento">Viento (km/h)</option><option value="lluvia">Lluvia en 24 h (mm)</option><option value="oleaje">Oleaje (m)</option><option value="helada">Helada: mínima ≤ (°C)</option><option value="calor">Calor: máxima ≥ (°C)</option><option value="nieve">Nieve en 24 h (cm)</option><option value="aviso">Aviso oficial de AEMET</option></select></div>
     <div class="field" style="margin:0;width:110px"><label for="al-umb">Umbral</label><input id="al-umb" type="number" inputmode="decimal" step="any" value="60"></div>`;
   if (tipo === "tropo") return q ? `<div class="field" style="margin:0"><label for="al-niv">Avisar con</label><select id="al-niv"><option value="super-refracción">Super-refracción o más</option><option value="conducto">Solo conducto</option></select></div>` : sinQth;
   if (tipo === "hf") return `<div class="field" style="margin:0"><label for="al-modo">Cuándo</label><select id="al-modo"><option value="mejora">Mejora de HF</option><option value="tormenta">Tormenta geomagnética</option></select></div>

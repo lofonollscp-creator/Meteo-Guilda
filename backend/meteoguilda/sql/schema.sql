@@ -186,6 +186,14 @@ CREATE TABLE IF NOT EXISTS alertas_envios (
 );
 CREATE INDEX IF NOT EXISTS alertas_envios_cuando ON alertas_envios (sub, cuando DESC);
 
+-- Conversaciones con el asistente guardadas en la cuenta (ver conversaciones.py): solo texto, sin fotos; caducan a los 12 meses sin tocarse
+CREATE TABLE IF NOT EXISTS conversaciones (
+  sub TEXT NOT NULL, id UUID NOT NULL, titulo TEXT, fijada BOOLEAN NOT NULL DEFAULT FALSE, mensajes JSONB NOT NULL,
+  creada TIMESTAMPTZ NOT NULL DEFAULT now(), actualizada TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (sub, id)
+);
+CREATE INDEX IF NOT EXISTS conversaciones_recientes ON conversaciones (sub, actualizada DESC);
+
 -- Cuaderno conectado (ver qsl_servicios.py): qué se ha subido y confirmado en LoTW, eQSL y QRZ, y las credenciales CIFRADAS de cada persona
 ALTER TABLE qsos ADD COLUMN IF NOT EXISTS servicios JSONB NOT NULL DEFAULT '{}'::jsonb;
 CREATE TABLE IF NOT EXISTS qsl_credenciales (

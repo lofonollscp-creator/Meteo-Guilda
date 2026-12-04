@@ -17,7 +17,7 @@ from typing import Any
 
 import httpx
 
-from . import ai, geocode
+from . import ai, alertas, geocode
 
 log = logging.getLogger("meteoguilda.asistente")
 
@@ -58,8 +58,12 @@ CATALOGO: dict[str, tuple[str, str]] = {
     "aprs_cerca": ("Estaciones APRS activas cerca de un lugar (móviles, fijas, meteo).", "lugar, km"),
     "planificar_salida": ("Semáforo por tramos de una salida a la montaña, en carretera o en el mar, con mejor hora de salida y equipo.",
                           "desde, hasta, perfil (monte|carretera|mar), salida (ISO opcional)"),
-    "crear_alerta": ("Propone crear una alerta (ella confirma con un botón): tiempo en un lugar (variable viento|racha|lluvia|oleaje|aviso y umbral en km/h, mm, m o nivel 1-3) "
-                     "o condiciones de HF (modo mejora|tormenta).", "tipo (meteo|hf), lugar, variable, umbral, modo"),
+    "crear_alerta": ("Propone crear una alerta (ella confirma con un botón): tiempo en un lugar (variable viento|racha|lluvia|oleaje|helada|calor|nieve|aviso y umbral "
+                     "en km/h, mm, m, °C (helada: salta si la mínima baja hasta ese valor, p. ej. 0), cm de nieve o nivel 1-3) o condiciones de HF "
+                     "(modo mejora|tormenta, kp para tormenta, o modo banda con banda 160m…10m y lugar: avisa cuando esa banda se abre allí).",
+                     "tipo (meteo|hf), lugar, variable, umbral, modo, banda, kp"),
+    "conversaciones": ("Busca en las conversaciones anteriores que la persona guardó en su cuenta (título y fragmentos) para retomar lo que se habló "
+                       "(«lo que hablamos de la ruta del sábado»). Solo si ella se refiere a algo hablado antes.", "consulta (palabras clave)"),
 }
 
 
@@ -124,6 +128,7 @@ class Entorno:
     viendo: dict | None = None        # {lat, lon, name}
     casa: dict | None = None          # «Mi ubicación»
     memoria: bool = False             # la persona ha activado la memoria de preferencias (opt-in, ver memoria.py)
+    sub: str | None = None            # su cuenta: para buscar en sus conversaciones guardadas (conversaciones.py)
     usados: list[dict] = field(default_factory=list)   # lugares resueltos, para enlazarlos en la web
 
 
@@ -318,15 +323,38 @@ async def ejecutar(env: Entorno, nombre: str, a: dict) -> dict:
             r = await _api(env, "POST", "/api/salidas", json=body)
             r = {k: r.get(k) for k in ("perfil", "disponible", "motivo", "nivel", "texto", "mejor_ventana", "equipo", "tramos_criticos", "nota")}
             return {**out, "ok": True, "resultado": r}
+        if nombre == "conversaciones":
+            if not env.sub:
+                raise ErrorHerramienta("Sin sesión no hay conversaciones guardadas")
+            from . import conversaciones
+            return {**out, "ok": True, "resultado": await asyncio.to_thread(conversaciones.buscar, env.sub, str(a.get("consulta") or a.get("texto") or ""), 5)}
         if nombre == "crear_alerta":
             tipo = str(a.get("tipo") or "meteo")
-            if tipo == "hf":
-                modo = "tormenta" if a.get("modo") == "tormenta" else "mejora"
-                al = {"tipo": "hf", "nombre": "HF: " + ("tormenta geomagnética" if modo == "tormenta" else "buenas condiciones"), "params": {"modo": modo}}
+            if tipo == "hf" and (a.get("modo") == "banda" or a.get("banda")):
+                b = str(a.get("banda") or "").replace(" ", "").lower().removesuffix("m")
+                if f"{b} m" not in alertas.BANDAS_HF:
+                    raise ErrorHerramienta("Banda no válida: " + ", ".join(alertas.BANDAS_HF))
+                p = await resolver(env, a.get("lugar")) if a.get("lugar") else (env.casa or env.viendo)
+                if not p:
+                    raise ErrorHerramienta("Indica el lugar (su QTH): la apertura depende de la luz del día allí")
+                out["lugar"] = p["name"]
+                al = {"tipo": "hf", "nombre": f"{b} m abierta en {p['name']}"[:80],
+                      "params": {"modo": "banda", "banda": f"{b} m", "nivel": "abierta" if a.get("nivel") == "abierta" else "buena",
+                                 "lat": round(p["lat"], 4), "lon": round(p["lon"], 4), "nombre": p["name"][:80]}}
+            elif tipo == "hf":
+                modo = "tormenta" if a.get("modo") == "tormenta" or a.get("kp") else "mejora"
+                prm: dict = {"modo": modo}
+                if modo == "tormenta" and a.get("kp"):
+                    try:
+                        prm["kp_min"] = max(1.0, min(9.0, float(a["kp"])))
+                    except (TypeError, ValueError) as e:
+                        raise ErrorHerramienta("Kp no válido (1-9)") from e
+                nom = ("tormenta geomagnética" + (f" (Kp ≥ {prm['kp_min']:g})" if "kp_min" in prm else "")) if modo == "tormenta" else "buenas condiciones"
+                al = {"tipo": "hf", "nombre": "HF: " + nom, "params": prm}
             else:
                 var = str(a.get("variable") or "")
-                if var not in ("viento", "racha", "lluvia", "oleaje", "aviso"):
-                    raise ErrorHerramienta("Variable no válida: viento, racha, lluvia, oleaje o aviso")
+                if var not in alertas.VARIABLES_METEO:
+                    raise ErrorHerramienta("Variable no válida: " + ", ".join(alertas.VARIABLES_METEO))
                 try:
                     umbral = float(a.get("umbral"))
                 except (TypeError, ValueError) as e:
@@ -334,8 +362,9 @@ async def ejecutar(env: Entorno, nombre: str, a: dict) -> dict:
                 p = await resolver(env, a.get("lugar"))
                 out["lugar"] = p["name"]
                 _lug(env, p)
-                unidad = {"viento": "km/h", "racha": "km/h", "lluvia": "mm", "oleaje": "m", "aviso": ""}[var]
-                al = {"tipo": "meteo", "nombre": f"{var.capitalize()} ≥ {umbral:g} {unidad} en {p['name']}".strip(),
+                unidad = "" if var == "aviso" else alertas.VARIABLES_METEO[var][1]
+                signo = "≤" if var in alertas.POR_DEBAJO else "≥"
+                al = {"tipo": "meteo", "nombre": f"{var.capitalize()} {signo} {umbral:g} {unidad} en {p['name']}".replace("  ", " ")[:80],
                       "params": {"lat": round(p["lat"], 4), "lon": round(p["lon"], 4), "nombre": p["name"][:80], "variable": var, "umbral": umbral}}
             out["tarjeta"] = {"tipo": "accion", "accion": "alerta", "lugar": al["nombre"], "alerta": al}
             return {**out, "ok": True, "resultado": {"propuesta": al["nombre"], "nota": "Se le ha mostrado un botón de confirmación; la alerta llega como notificación "

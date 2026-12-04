@@ -204,9 +204,10 @@ async def test(request: Request):
 
 @router.delete("/api/me", status_code=204)
 def delete_me(request: Request):
-    """Borra los ajustes, claves, memoria del asistente, dispositivos de notificaciones, alertas y rutas guardadas de la persona en este servicio."""
+    """Borra los ajustes, claves, memoria y conversaciones del asistente, dispositivos de notificaciones, alertas y rutas guardadas de la persona en este servicio."""
     user = current(request)
-    from . import alertas, push, qsl_servicios, rutas_guardadas
+    from . import alertas, conversaciones, push, qsl_servicios, rutas_guardadas
+    conversaciones.borrar_de(user["sub"])    # conversaciones con el asistente guardadas en la cuenta
     push.borrar_de(user["sub"])          # dispositivos de notificaciones
     alertas.borrar_de(user["sub"])       # alertas de radio y salidas, sus límites y lo enviado
     rutas_guardadas.borrar_de(user["sub"])

@@ -27,6 +27,11 @@ EXACTO: dict[str, str] = {
     "Lugar desconocido": "Unknown place",
     "Lugar desconocido (usa el de un lugar principal o uno de tus lugares extra)": "Unknown place (use a main place or one of your extra places)",
     "No existe esa alerta": "That alert does not exist",
+    "No existe esa conversación": "That conversation does not exist",
+    "Identificador de conversación no válido (UUID)": "Invalid conversation id (UUID)",
+    "Conversación demasiado larga para guardarla en la cuenta": "Conversation too long to save in your account",
+    "Para avisar de una banda hace falta el lugar (lat y lon): la apertura depende de la luz del día allí":
+        "A band alert needs the place (lat and lon): the opening depends on daylight there",
     "No existe esa ruta": "That route does not exist",
     "No existe esa ruta guardada": "That saved route does not exist",
     "No existe ese aviso": "That notification does not exist",
@@ -115,7 +120,8 @@ EXACTO: dict[str, str] = {
 
 
 # nombres (en minúsculas) de reglas.VARIABLES y alertas.VARIABLES_METEO, tal como salen en «El umbral de …»
-VARIABLES_EN = {"viento": "wind", "rachas": "gust", "lluvia en 24 h": "24 h rain", "oleaje": "wave height", "aviso oficial": "official warning"}
+VARIABLES_EN = {"viento": "wind", "rachas": "gust", "lluvia en 24 h": "24 h rain", "oleaje": "wave height", "aviso oficial": "official warning",
+                "helada": "frost", "calor": "heat", "nieve en 24 h": "24 h snow"}
 UNIDADES_EN = {"nivel": "level"}
 
 
@@ -141,6 +147,7 @@ PATRONES: list[tuple[re.Pattern, Callable[[re.Match], str]]] = [
     (re.compile(r"^El fichero pesa más de (\d+) MB$"), lambda m: f"The file is larger than {m[1]} MB"),
     (re.compile(r"^El umbral de (.+) debe estar entre (\S+) y (\S+) ?(.*)$"),
      lambda m: f"The {VARIABLES_EN.get(m[1], m[1])} threshold must be between {m[2]} and {m[3]}{(' ' + UNIDADES_EN.get(m[4], m[4])) if m[4] else ''}"),
+    (re.compile(r"^Banda no válida: (.*)$"), lambda m: f"Invalid band: {m[1]}"),
     (re.compile(r"^Parámetro «(.+)» no válido: (.*)$", re.S), lambda m: f"Invalid parameter «{m[1]}»: {m[2]}"),
     (re.compile(r"^Has llegado al límite de (\d+) consultas al día con la IA del servidor\. Vuelve mañana o añade tu propia clave de IA en Ajustes\.$"),
      lambda m: f"You have reached the limit of {m[1]} requests a day with the server AI. Come back tomorrow or add your own AI key in Settings."),

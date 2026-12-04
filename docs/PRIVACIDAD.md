@@ -12,6 +12,7 @@ Todo lo que sigue es **opcional y desactivado por defecto**, salvo la sesión (n
 | **Notificaciones push** (endpoint del navegador, claves de cifrado, ubicación a ~1 km, preferencias) | Avisos oficiales y recordatorios de pasos | **Consentimiento** (permiso del navegador + activarlo en Ajustes) | `push_subs`, `push_cola` | Hasta desactivarlas; **90 días** sin entregas correctas | Desactivar en Ajustes → Avisos; borrar la cuenta |
 | **Alertas de radio y salidas** (tipo, parámetros con el lugar a ~1 km, tope diario, silencio y zona horaria, títulos de lo enviado) | Avisar de lo que la persona pide | **Consentimiento** (las crea ella; llegan por las notificaciones) | `alertas`, `alertas_prefs`, `alertas_envios` | Hasta que las borre; lo enviado, **30 días** | Borrar en Ajustes → Avisos; borrar la cuenta |
 | Rutas guardadas (nombre y puntos de paso) | Alertas en ruta y planificador de salidas | Ejecución del servicio | `rutas_guardadas` | Hasta que la persona las borre (máx. 20) | Rutas → «Mis rutas guardadas»; borrar la cuenta |
+| Conversaciones con el asistente (solo texto, sin fotos) | Verlas en todos los dispositivos, el MCP y que el asistente retome lo hablado | Consentimiento: la persona activa «Guardar en tu cuenta» en la app | `conversaciones` | 12 meses sin tocarse (máx. 200) | Historial de conversaciones; `DELETE /api/conversaciones`; borrar la cuenta |
 | **Credenciales de LoTW, eQSL y QRZ** (cifradas con Fernet; solo se muestra el usuario o los 4 últimos caracteres) | Subir contactos e importar confirmaciones | Consentimiento (las introduce ella, solo en la web) | `qsl_credenciales` | Hasta que las quite | «Quitar» en Radio → Cuaderno → Servicios; borrar la cuenta |
 | Lugares que pide verificar (hasta 5, redondeados a ~1 km, con su nombre) | Informe «Quién acierta más» en sus lugares | Ejecución del servicio (los elige ella) | `verif_extra_sub` (el lugar y sus datos de verificación son comunes) | Hasta que los quite | Quitar en el informe; borrar la cuenta |
 | **Fotos enviadas al asistente** (dic-2026) | Que la IA describa el cielo, las nubes o un aparato | **Consentimiento** (la adjunta ella) | No se guardan: viajan con la pregunta al proveedor de IA elegido y en el historial del chat del dispositivo solo queda «foto» | 0 | — |
@@ -38,7 +39,7 @@ caracteres como mucho, y se **borra a las 24 h** (`aprs_estaciones`). Los datos 
 
 ## Ejercicio de derechos
 - **Acceso y portabilidad**: Ajustes → Memoria → «Descargar todos mis datos» (`/api/me/datos`). No incluye las claves de API.
-- **Supresión**: Ajustes → Cuenta → «Borrar mis ajustes y claves» (`DELETE /api/me`) elimina ajustes, claves, memoria, dispositivos de notificaciones, alertas, rutas guardadas y credenciales de LoTW, eQSL y QRZ.
+- **Supresión**: Ajustes → Cuenta → «Borrar mis ajustes y claves» (`DELETE /api/me`) elimina ajustes, claves, memoria y conversaciones del asistente, dispositivos de notificaciones, alertas, rutas guardadas y credenciales de LoTW, eQSL y QRZ.
 - **Retirada del consentimiento**: desactivar la memoria / las notificaciones.
 - Cualquier otra solicitud: a la persona responsable de Guilda Work.
 
