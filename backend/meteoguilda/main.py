@@ -32,7 +32,7 @@ from . import ahora as ahora_mod
 from . import radar as radar_mod
 from . import ensemble as ensemble_mod
 from . import push, reglas, memoria, configuracion, uso_ia, estado as estado_mod
-from . import alertas, aprs_vivo, descargas, rutas_guardadas, qsl_servicios, salidas
+from . import alertas, aprs_vivo, conversaciones, descargas, rutas_guardadas, qsl_servicios, salidas
 from . import mar as mar_mod
 from . import comparar as comparar_mod
 from . import cuota as cuota_mod
@@ -322,6 +322,7 @@ app.include_router(reglas.router)
 app.include_router(memoria.router)
 app.include_router(alertas.router)
 app.include_router(rutas_guardadas.router)
+app.include_router(conversaciones.router)
 app.include_router(qsl_servicios.router)
 app.include_router(descargas.router)
 app.include_router(aprs_vivo.router)
@@ -832,7 +833,7 @@ async def _asistente(request: Request, req: ChatReq, aviso=None) -> dict:
         ip=(request.headers.get("x-forwarded-for") or (request.client.host if request.client else "")).split(",")[0].strip(),
         viendo={"name": req.name or "punto", "lat": req.lat, "lon": req.lon} if req.lat is not None and req.lon is not None else None,
         casa={"name": home.get("name") or "Mi ubicación", "lat": home["lat"], "lon": home["lon"]} if home else None,
-        memoria=bool((s.get("memoria") or {}).get("activa")))
+        memoria=bool((s.get("memoria") or {}).get("activa")), sub=sub_usuario)
     usadas: list[dict] = []
     pregunta = req.messages[-1].content            # la última pregunta de la persona (msgs crece con los resultados de herramientas)
     system += assistant_tools.catalogo_texto()

@@ -557,11 +557,14 @@ async def list_alerts(ctx: Context) -> dict:
 
 
 @mcp.tool()
-async def create_alert(ctx: Context, tipo: Literal["tropo", "hf", "satelite", "meteo", "ruta"], params: dict, nombre: str | None = None) -> dict:
+async def create_alert(ctx: Context, tipo: Literal["tropo", "hf", "satelite", "meteo", "ruta", "parte"], params: dict, nombre: str | None = None) -> dict:
     """Crea una alerta que te llega como notificación push a tus dispositivos (actívalas antes en la web, Ajustes → Avisos). `params` según `tipo`:
-    tropo {lat, lon, nombre?, nivel: "super-refracción"|"conducto"} · hf {modo: "mejora"|"tormenta", sfi_min, kp_max, kp_min} ·
-    satelite {norad: [ids, máx. 5], lat, lon, nombre?, min_el, antelacion_min} · meteo {lat, lon, nombre?, variable: viento|racha|lluvia|oleaje|aviso, umbral (aviso: nivel 1-3)} ·
-    ruta {ruta_id (de list_saved_routes), variable, umbral}. Cada alerta avisa como mucho una vez al día (los satélites, una por paso). Requiere OAuth."""
+    tropo {lat, lon, nombre?, nivel: "super-refracción"|"conducto"} ·
+    hf {modo: "mejora"|"tormenta"|"banda", sfi_min, kp_max, kp_min; para "banda": banda ("160 m"…"10 m"), nivel ("buena"|"abierta"), lat, lon, nombre?} ·
+    satelite {norad: [ids, máx. 5], lat, lon, nombre?, min_el, antelacion_min} ·
+    meteo {lat, lon, nombre?, variable: viento|racha|lluvia|oleaje|helada|calor|nieve|aviso, umbral (km/h, mm, m; helada: °C, salta si la mínima BAJA hasta él;
+    calor °C; nieve cm en 24 h; aviso: nivel 1-3)} · ruta {ruta_id (de list_saved_routes), variable, umbral} · parte {lat, lon, nombre?, hora (0-23)}.
+    Cada alerta avisa como mucho una vez al día (los satélites, una por paso). Requiere OAuth."""
     return await _as(_need_who(ctx), "POST", "/api/alertas", json={"tipo": tipo, "params": params, "nombre": nombre})
 
 
@@ -590,6 +593,32 @@ async def set_alert_limits(ctx: Context, max_per_day: int | None = None, quiet_f
 async def check_alert(ctx: Context, alert_id: int) -> dict:
     """Evalúa ahora una alerta SIN mandar nada: si saltaría, con qué texto, y si la frenarían el silencio o el tope diario. Requiere OAuth."""
     return await _as(_need_who(ctx), "GET", f"/api/alertas/{alert_id}/comprobar")
+
+
+# ---------- Conversaciones con el asistente guardadas en la cuenta (OAuth) ----------
+@mcp.tool()
+async def list_conversations(ctx: Context, query: str | None = None, limit: int = 20) -> dict:
+    """Tus conversaciones con el asistente de Guilda guardadas en la cuenta (desde la app de iPhone o la web): título, fijada, número de mensajes,
+    primera pregunta y última respuesta. `query` busca en el título y el texto. Requiere OAuth."""
+    return await _as(_need_who(ctx), "GET", "/api/conversaciones", params={"q": query or "", "limite": max(1, min(limit, 200))})
+
+
+@mcp.tool()
+async def get_conversation(ctx: Context, conversation_id: str) -> dict:
+    """Una conversación completa con el asistente (mensajes de texto con fecha, modelo y fuentes; las fotos no se guardan). Requiere OAuth."""
+    return await _as(_need_who(ctx), "GET", f"/api/conversaciones/{conversation_id}")
+
+
+@mcp.tool()
+async def update_conversation(ctx: Context, conversation_id: str, title: str | None = None, pinned: bool | None = None) -> dict:
+    """Renombra (`title`; vacío vuelve a la primera pregunta) o fija/desfija (`pinned`) una conversación guardada. Requiere OAuth."""
+    return await _as(_need_who(ctx), "PATCH", f"/api/conversaciones/{conversation_id}", json={"titulo": title, "fijada": pinned})
+
+
+@mcp.tool()
+async def delete_conversation(ctx: Context, conversation_id: str) -> dict:
+    """Borra una conversación guardada en la cuenta (no toca la copia de los dispositivos). Requiere OAuth."""
+    return await _as(_need_who(ctx), "DELETE", f"/api/conversaciones/{conversation_id}")
 
 
 @mcp.tool()

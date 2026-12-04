@@ -2,9 +2,9 @@
 
 Cada persona (su cuenta de Guilda Work) elige qué le interesa y le llega a TODOS sus dispositivos con las notificaciones activadas:
   - tropo:    apertura de propagación troposférica VHF/UHF (super-refracción o conducto) en las próximas 24 h en un punto (su QTH).
-  - hf:       mejora de HF (flujo solar alto y Kp bajo) o, si lo prefiere, tormenta geomagnética (Kp alto).
+  - hf:       mejora de HF (flujo solar alto y Kp bajo), tormenta geomagnética (Kp alto) o que se abra una banda concreta en su QTH (ahora o en 3 h).
   - satelite: aviso N minutos antes de cada paso de los satélites que elija (con elevación mínima) sobre su QTH.
-  - meteo:    aviso oficial (AEMET) o un umbral propio (viento, racha, lluvia, oleaje) en su QTH u otro punto.
+  - meteo:    aviso oficial (AEMET) o un umbral propio (viento, racha, lluvia, oleaje, helada, calor, nieve) en su QTH u otro punto.
   - ruta:     lo mismo, pero en los puntos de una de sus rutas guardadas (rutas_guardadas.py).
 
 Límites que pone la persona: un tope de avisos al día (entre todas sus alertas) y un horario de silencio (en su zona horaria); lo que cae en el
@@ -29,17 +29,23 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field, ValidationError
 
 from . import avisos as avisos_mod
-from . import db, push, reglas, rutas_guardadas
+from . import db, push, reglas, rutas_guardadas, ventanas
 from .account import current
 
 log = logging.getLogger("meteoguilda.alertas")
 router = APIRouter()
 
-MAX_ALERTAS = 12
+MAX_ALERTAS = 24          # la app de iPhone crea una por umbral de cada lugar (rachas, helada, calor…); se agrupan por lugar, así que no cuestan más consultas
 MAX_RUTA = 3
 GUARDAR_ENVIOS_DIAS = 30
 NIVELES_TROPO = {"normal": 0, "sub-refracción": 0, "super-refracción": 1, "conducto": 2}
-VARIABLES_METEO = {**{k: v for k, v in reglas.VARIABLES.items()}, "aviso": ("Aviso oficial", "nivel", 1, 3)}
+# además de las de reglas.py: temperatura y nieve (salen del mismo resumen de modelos, sin consultas de más)
+VARIABLES_EXTRA = {"helada": ("Helada", "°C", -20, 5), "calor": ("Calor", "°C", 25, 48), "nieve": ("Nieve en 24 h", "cm", 0.5, 100)}
+VARIABLES_METEO = {**reglas.VARIABLES, **VARIABLES_EXTRA, "aviso": ("Aviso oficial", "nivel", 1, 3)}
+POR_DEBAJO = {"helada"}               # saltan cuando la previsión BAJA hasta el umbral (la mínima ≤ umbral), no cuando lo supera
+VariableMeteo = Literal["viento", "racha", "lluvia", "oleaje", "aviso", "helada", "calor", "nieve"]
+BANDAS_HF = ("160 m", "80 m", "40 m", "30 m", "20 m", "17 m", "15 m", "12 m", "10 m")      # las que valora ventanas.hf
+NOTA_BANDA = {"buena": 45, "abierta": 70}                                                  # las mismas notas que la rejilla de bandas de la app
 COLOR = {1: "amarillo", 2: "naranja", 3: "rojo"}
 TIPOS = {
     "tropo": "Apertura tropo VHF/UHF",
@@ -63,10 +69,16 @@ class TropoP(_Lugar):
 
 
 class HfP(BaseModel):
-    modo: Literal["mejora", "tormenta"] = "mejora"
+    modo: Literal["mejora", "tormenta", "banda"] = "mejora"
     sfi_min: float = Field(120, ge=60, le=300)
     kp_max: float = Field(3, ge=0, le=9)
     kp_min: float = Field(5, ge=1, le=9)
+    # modo «banda»: avisa cuando esa banda está buena o abierta en el QTH ahora o en las próximas 3 h (por la luz del día y el estado solar)
+    banda: str | None = Field(None, max_length=6)
+    nivel: Literal["buena", "abierta"] = "buena"
+    lat: float | None = Field(None, ge=-90, le=90)
+    lon: float | None = Field(None, ge=-180, le=180)
+    nombre: str | None = Field(None, max_length=80)
 
 
 class SateliteP(_Lugar):
@@ -76,13 +88,13 @@ class SateliteP(_Lugar):
 
 
 class MeteoP(_Lugar):
-    variable: Literal["viento", "racha", "lluvia", "oleaje", "aviso"]
+    variable: VariableMeteo
     umbral: float
 
 
 class RutaP(BaseModel):
     ruta_id: int
-    variable: Literal["viento", "racha", "lluvia", "oleaje", "aviso"]
+    variable: VariableMeteo
     umbral: float
 
 
@@ -119,7 +131,17 @@ def validar(tipo: str, params: dict, sub: str | None = None) -> dict:
     except ValidationError as e:
         err = e.errors()[0]
         raise HTTPException(422, f"Parámetro «{'.'.join(map(str, err['loc'])) or tipo}» no válido: {err['msg']}") from e
-    if "lat" in p:
+    if tipo == "hf":
+        if p["modo"] == "banda":
+            b = (p.get("banda") or "").replace(" ", "").lower().removesuffix("m")
+            p["banda"] = f"{b} m" if f"{b} m" in BANDAS_HF else None
+            if not p["banda"]:
+                raise HTTPException(422, "Banda no válida: " + ", ".join(BANDAS_HF))
+            if p.get("lat") is None or p.get("lon") is None:
+                raise HTTPException(422, "Para avisar de una banda hace falta el lugar (lat y lon): la apertura depende de la luz del día allí")
+        else:
+            p = {k: p[k] for k in ("modo", "sfi_min", "kp_max", "kp_min")}       # como antes: sin lugar
+    if p.get("lat") is not None:
         p["lat"], p["lon"] = round(p["lat"], 2), round(p["lon"], 2)
         p["nombre"] = (p.get("nombre") or "").strip() or None
     if tipo in ("meteo", "ruta"):
@@ -224,9 +246,47 @@ async def _valor_meteo(memo: _Memo, variable: str, lat: float, lon: float) -> tu
         return (float(av[0]["nivel"]), av[0].get("desde"), av[0]) if av else (0.0, None, None)
     if variable == "oleaje":
         v, h = reglas.valor_previsto(variable, None, await memo.get("mar", lat, lon))
+    elif variable in VARIABLES_EXTRA:
+        v, h = valor_extra(variable, await memo.get("resumen", lat, lon))
     else:
         v, h = reglas.valor_previsto(variable, await memo.get("resumen", lat, lon), None)
     return v, h, None
+
+
+def valor_extra(variable: str, resumen: dict | None) -> tuple[float | None, str | None]:
+    """Helada: la mínima de 24 h (el modelo más frío); calor: la máxima (el más cálido); nieve: la suma de 24 h (media entre modelos, cm)."""
+    pasos = ((resumen or {}).get("steps") or [])[:8]
+    if variable == "nieve":
+        v = [(p.get("snowfall") or {}).get("mean") for p in pasos]
+        return (round(sum(x for x in v if x), 1), pasos[0]["time"]) if pasos else (None, None)
+    t = [p.get("temperature_2m") or {} for p in pasos]
+    k, elige = ("min", min) if variable == "helada" else ("max", max)
+    cand = [(x.get(k, x.get("mean")), p["time"]) for x, p in zip(t, pasos) if x.get(k, x.get("mean")) is not None]
+    return elige(cand, key=lambda c: c[0]) if cand else (None, None)
+
+
+def supera(variable: str, valor: float | None, umbral: float) -> bool:
+    if valor is None:
+        return False
+    return valor <= umbral if variable in POR_DEBAJO else valor >= umbral
+
+
+def peor(variable: str, a: float, b: float) -> bool:
+    """¿`a` es peor (más extremo) que `b` para esta variable?"""
+    return a < b if variable in POR_DEBAJO else a > b
+
+
+def mensaje_meteo(variable: str, valor: float, hora: str | None, umbral: float, nombre: str | None) -> tuple[str, str]:
+    if variable in reglas.VARIABLES:
+        return reglas.mensaje(variable, valor, hora, umbral, nombre)
+    nom, unidad = VARIABLES_EXTRA[variable][:2]
+    lugar = f" · {nombre}" if nombre else ""
+    cuando = f" hacia las {hora[11:16]}" if hora and variable != "nieve" else ""
+    if variable == "helada":
+        return f"Helada prevista{lugar}", f"Mínima de {valor:g} {unidad}{cuando} (tu umbral: {umbral:g} {unidad}). Próximas 24 h."
+    if variable == "calor":
+        return f"Calor{lugar}", f"Máxima de {valor:g} {unidad}{cuando} (tu umbral: {umbral:g} {unidad}). Próximas 24 h."
+    return f"Nieve prevista{lugar}", f"Se prevén {valor:g} {unidad} de nieve (tu umbral: {umbral:g} {unidad}). Próximas 24 h."
 
 
 def _puntos_ruta(w: list[dict], n: int = 4) -> list[dict]:
@@ -255,6 +315,17 @@ async def evaluar(a: dict, memo: _Memo, p: dict, ahora: datetime, sub: str | Non
     if t == "hf":
         s = await memo.get("solar")
         kp, sfi = s.get("kp"), s.get("sfi")
+        if q["modo"] == "banda":
+            minimo = NOTA_BANDA[q["nivel"]]
+            for k in range(4):                                      # ahora y cada hora de las 3 siguientes
+                cuando = ahora + timedelta(hours=k)
+                h = ventanas.hf(ventanas.luz(cuando, q["lat"], q["lon"]), kp, sfi)
+                if q["banda"] in h["bandas"] and h["nota"] >= minimo:
+                    estado = "abierta" if h["nota"] >= NOTA_BANDA["abierta"] else "buena"
+                    titulo = f"{q['banda']} está {estado} ahora" if k == 0 else f"{q['banda']} se abre hacia las {cuando.astimezone(_zona(p)).strftime('%H:00')}"
+                    return [{"clave": f"hfb:{aid}:{dia}", "titulo": titulo + lugar, "valor": h["nota"], "url": "/#/radio", "cuando": ahora,
+                             "cuerpo": f"{h['motivo']}. Flujo solar {sfi if sfi is not None else '—'}, Kp {kp if kp is not None else '—'}. Orientativo (no es VOACAP)."}]
+            return []
         if q["modo"] == "tormenta":
             if kp is None or kp < q["kp_min"]:
                 return []
@@ -278,13 +349,13 @@ async def evaluar(a: dict, memo: _Memo, p: dict, ahora: datetime, sub: str | Non
         return out
     if t == "meteo":
         v, hora, av = await _valor_meteo(memo, q["variable"], q["lat"], q["lon"])
-        if v is None or v < q["umbral"]:
+        if not supera(q["variable"], v, q["umbral"]):
             return []
         if q["variable"] == "aviso":
             return [{"clave": f"meteo:{aid}:{dia}:{av['evento']}", "titulo": f"Aviso {COLOR.get(av['nivel'], 'amarillo')}: {av['evento']}{lugar}",
                      "cuerpo": f"{av['zona']}" + (f" · hasta {_hora_local(av['hasta'], p)}" if av.get("hasta") else "") + ". Fuente: AEMET.",
                      "url": "/#/forecast", "cuando": ahora, "valor": v}]
-        titulo, cuerpo = reglas.mensaje(q["variable"], v, hora, q["umbral"], q.get("nombre"))
+        titulo, cuerpo = mensaje_meteo(q["variable"], v, hora, q["umbral"], q.get("nombre"))
         return [{"clave": f"meteo:{aid}:{dia}", "titulo": titulo, "cuerpo": cuerpo, "url": "/#/forecast", "cuando": ahora, "valor": v}]
     if t == "parte":
         if ahora.astimezone(_zona(p)).hour < q["hora"]:
@@ -294,23 +365,24 @@ async def evaluar(a: dict, memo: _Memo, p: dict, ahora: datetime, sub: str | Non
         ruta = rutas_guardadas.una(sub, q["ruta_id"]) if sub else None
         if not ruta:
             return []
-        peor = None
+        malo = None
         for i, w in enumerate(_puntos_ruta(ruta["waypoints"])):
             try:
                 v, hora, av = await _valor_meteo(memo, q["variable"], round(w["lat"], 2), round(w["lon"], 2))
             except RuntimeError:
                 continue
-            if v is not None and (peor is None or v > peor[0]):
-                peor = (v, hora, av, w.get("nombre") or ("salida" if i == 0 else f"punto {i + 1}"))
-        if not peor or peor[0] < q["umbral"]:
+            if v is not None and (malo is None or peor(q["variable"], v, malo[0])):
+                malo = (v, hora, av, w.get("nombre") or ("salida" if i == 0 else f"punto {i + 1}"))
+        if not malo or not supera(q["variable"], malo[0], q["umbral"]):
             return []
-        v, hora, av, donde = peor
+        v, hora, av, donde = malo
         nom, unidad = VARIABLES_METEO[q["variable"]][:2]
         if q["variable"] == "aviso":
             cuerpo = f"Aviso {COLOR.get(av['nivel'], 'amarillo')} de {av['evento']} cerca de {donde} ({av['zona']}). Fuente: AEMET."
         else:
-            cuerpo = f"Se prevén {v:g} {unidad} cerca de {donde}" + (f" hacia las {hora[11:16]}" if hora and q["variable"] != "lluvia" else "") + f" (tu umbral: {q['umbral']:g} {unidad}). Próximas 24 h."
-        return [{"clave": f"ruta:{aid}:{dia}", "titulo": f"Ruta «{ruta['nombre']}»: {nom.lower()} por encima de tu umbral", "cuerpo": cuerpo,
+            cuerpo = f"Se prevén {v:g} {unidad} cerca de {donde}" + (f" hacia las {hora[11:16]}" if hora and q["variable"] not in ("lluvia", "nieve") else "") + f" (tu umbral: {q['umbral']:g} {unidad}). Próximas 24 h."
+        sentido = "por debajo de" if q["variable"] in POR_DEBAJO else "por encima de"
+        return [{"clave": f"ruta:{aid}:{dia}", "titulo": f"Ruta «{ruta['nombre']}»: {nom.lower()} {sentido} tu umbral", "cuerpo": cuerpo,
                  "url": "/#/routes", "cuando": ahora, "valor": v}]
     return []
 
@@ -414,10 +486,12 @@ def de_persona(sub: str) -> dict:
 
 def catalogo() -> dict:
     return {"tipos": TIPOS, "variables": {k: {"nombre": v[0], "unidad": v[1], "min": v[2], "max": v[3]} for k, v in VARIABLES_METEO.items()},
-            "niveles_tropo": ["super-refracción", "conducto"], "maximo": MAX_ALERTAS, "maximo_ruta": MAX_RUTA,
-            "parametros": {"tropo": "lat, lon, nombre?, nivel (super-refracción | conducto)", "hf": "modo (mejora | tormenta), sfi_min (60-300), kp_max (0-9), kp_min (1-9, para tormenta)",
+            "niveles_tropo": ["super-refracción", "conducto"], "bandas_hf": list(BANDAS_HF), "maximo": MAX_ALERTAS, "maximo_ruta": MAX_RUTA,
+            "parametros": {"tropo": "lat, lon, nombre?, nivel (super-refracción | conducto)", "hf": "modo (mejora | tormenta | banda), sfi_min (60-300), kp_max (0-9), kp_min (1-9, para tormenta); "
+                                 "para banda: banda (160 m … 10 m), nivel (buena | abierta), lat, lon, nombre?",
                            "satelite": "norad (1-5 identificadores), lat, lon, nombre?, min_el (0-90°), antelacion_min (1-60)",
-                           "meteo": "lat, lon, nombre?, variable (viento | racha | lluvia | oleaje | aviso), umbral (aviso: nivel 1-3)",
+                           "meteo": "lat, lon, nombre?, variable (viento | racha | lluvia | oleaje | helada | calor | nieve | aviso), umbral (helada: salta si la mínima "
+                                    "baja hasta él, °C; calor °C; nieve cm en 24 h; aviso: nivel 1-3)",
                            "ruta": "ruta_id (de /api/rutas), variable, umbral",
                            "parte": "lat, lon, nombre?, hora (0-23, hora local a partir de la que se manda; una vez al día)"}}
 
