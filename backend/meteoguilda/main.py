@@ -32,7 +32,7 @@ from . import ahora as ahora_mod
 from . import radar as radar_mod
 from . import ensemble as ensemble_mod
 from . import push, reglas, memoria, configuracion, uso_ia, estado as estado_mod
-from . import alertas, aprs_vivo, conversaciones, descargas, diario, partes, rutas_guardadas, qsl_servicios, salidas
+from . import activacion, alertas, aprs_vivo, conversaciones, descargas, diario, partes, reportes, rutas_guardadas, qsl_servicios, salidas
 from . import mar as mar_mod
 from . import comparar as comparar_mod
 from . import cuota as cuota_mod
@@ -47,7 +47,7 @@ log = logging.getLogger("api")
 SUMMARY_TTL, AI_TTL, REFRESH_COOLDOWN = 2 * 3600, 3 * 3600, 300
 # «point» cubre una docena de llamadas por cada lugar abierto (actividades, aire, mar, avisos, precisión…), casi todas servidas de caché:
 # con 60/h una sola persona se quedaba en 429 a los 5 lugares (registros del 28-nov). Lo que protege Open-Meteo es el freno global de cuota.py.
-LIMITS = {"reverse": (60, 3600), "assistant": (40, 3600), "ai": (60, 3600), "refresh": (20, 3600), "point": (360, 3600), "route": (30, 3600), "search": (120, 600), "ai_route": (10, 3600), "profile": (5, 3600),
+LIMITS = {"reverse": (60, 3600), "reporte": (30, 3600), "assistant": (40, 3600), "ai": (60, 3600), "refresh": (20, 3600), "point": (360, 3600), "route": (30, 3600), "search": (120, 600), "ai_route": (10, 3600), "profile": (5, 3600),
           "coverage": (6, 3600), "sat": (60, 3600), "portable": (60, 3600)}
 
 _summaries: dict[tuple, tuple[float, dict]] = {}
@@ -325,6 +325,7 @@ app.include_router(rutas_guardadas.router)
 app.include_router(conversaciones.router)
 app.include_router(partes.router)
 app.include_router(diario.router)
+app.include_router(reportes.router)
 app.include_router(qsl_servicios.router)
 app.include_router(descargas.router)
 app.include_router(aprs_vivo.router)
@@ -1200,6 +1201,38 @@ async def radio_ventanas(request: Request, lat: float = Query(ge=-90, le=90), lo
         _ventanas_cache.clear()
     _ventanas_cache[k] = (time.time(), out)
     return out
+
+
+@app.get("/api/activacion/cerca")
+async def activacion_cerca(request: Request, lat: float = Query(ge=-90, le=90), lon: float = Query(ge=-180, le=180), km: float = Query(25, gt=0, le=100),
+                           programa: str = Query("todos", pattern="^(sota|pota|todos)$"), q: str | None = Query(None, max_length=60)):
+    """Cumbres SOTA y parques POTA cerca (o por nombre con `q`), de más cerca a más lejos, con su referencia, altitud, puntos y locator."""
+    if q and len(q.strip()) >= 3:
+        return {"lugares": await asyncio.to_thread(activacion.por_nombre, q), "cargando_sota": activacion.asegurar_sota(H(request))}
+    return await activacion.cerca(H(request), lat, lon, km, programa)
+
+
+@app.get("/api/activacion")
+async def activacion_informe(request: Request, ref: str | None = Query(None, max_length=20), lat: float | None = Query(None, ge=-90, le=90),
+                             lon: float | None = Query(None, ge=-180, le=180)):
+    """Informe de activación SOTA/POTA de una referencia (EA3/BC-001, ES-0140) o un punto: veredicto y mejor tramo de 3 h en 48 h (HF, VHF tropo,
+    satélites y tiempo para la antena), temperatura en la cumbre, repetidores al alcance, frecuencias de llamada, reglas y material."""
+    if ref:
+        lugar = await activacion.por_ref(H(request), ref)
+        if not lugar:
+            raise HTTPException(404, "No encuentro esa referencia SOTA o POTA")
+    elif lat is not None and lon is not None:
+        lugar = {"ref": None, "programa": "campo", "nombre": "Punto elegido", "lat": lat, "lon": lon, "alt_m": None, "puntos": None,
+                 "locator": radio.to_locator(lat, lon)}
+    else:
+        raise HTTPException(422, "Indica ref o lat+lon")
+    v = await radio_ventanas(request, lugar["lat"], lugar["lon"], "portatil")
+    pw = await portable_window(request, lugar["lat"], lugar["lon"])
+    try:
+        reps = await asyncio.to_thread(radio.repeaters_near, lugar["lat"], lugar["lon"], 40, None, None, 12)
+    except Exception:  # noqa: BLE001
+        reps = []
+    return activacion.construir(lugar, {**v, "horas_campo": pw.get("horas") or []}, reps, datetime.now(timezone.utc))
 
 
 # ---------- perfiles y cuaderno de contactos (clave secreta Bearer) ----------

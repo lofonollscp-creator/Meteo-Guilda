@@ -698,6 +698,38 @@ async def my_outdoor_limits(ctx: Context) -> dict:
 
 
 @mcp.tool()
+async def report_observation(ctx: Context, kind: Literal["despejado", "nubes", "llovizna", "lluvia", "chubasco", "nieve", "aguanieve", "granizo", "niebla",
+                                                        "tormenta", "viento", "helada", "calima"],
+                             lat: float, lon: float, intensity: int | None = None, text: str | None = None) -> dict:
+    """Envía una observación de lo que la persona ve AHORA donde está («aquí graniza»). `intensity` 1 débil, 2 moderada, 3 fuerte; `text` ≤ 140.
+    Las demás personas la ven 6 h, con la posición redondeada a ~1 km y sin su nombre. Confirma con la persona antes de enviarla. Requiere OAuth."""
+    return await _as(_need_who(ctx), "POST", "/api/observaciones", json={"tipo": kind, "lat": lat, "lon": lon, "intensidad": intensity, "texto": text})
+
+
+@mcp.tool()
+async def get_user_reports(lat: float, lon: float, km: float = 30, hours: float = 6) -> dict:
+    """Observaciones enviadas por personas cerca de un punto en las últimas horas (máx. 6): tipo (lluvia, nieve, granizo, niebla…), intensidad,
+    texto, hace cuántos minutos, distancia y si hay foto, con un resumen en una frase. Complementa a get_nearby_observations (estaciones)."""
+    return await _call("GET", "/api/observaciones", params={"lat": lat, "lon": lon, "km": min(max(km, 1), 150), "horas": min(max(hours, 0.5), 6)})
+
+
+@mcp.tool()
+async def find_activation_spots(lat: float, lon: float, km: float = 25, program: Literal["sota", "pota", "todos"] = "todos",
+                                query: str | None = None) -> dict:
+    """Cumbres SOTA y parques POTA cerca de un punto (o por nombre con `query`): referencia, nombre, altitud, puntos, distancia y locator."""
+    return await _call("GET", "/api/activacion/cerca", params={"lat": lat, "lon": lon, "km": min(max(km, 1), 100), "programa": program, "q": query})
+
+
+@mcp.tool()
+async def plan_activation(reference: str | None = None, lat: float | None = None, lon: float | None = None) -> dict:
+    """Informe de activación SOTA/POTA para una referencia (p. ej. "EA3/BC-001" o "ES-0140") o un punto: veredicto, mejor tramo de 3 h en 48 h
+    (HF, VHF tropo, satélites y tiempo para la antena), temperatura en la cumbre, repetidores al alcance, frecuencias de llamada, reglas y material."""
+    res = await _call("GET", "/api/activacion", params={"ref": reference, "lat": lat, "lon": lon})
+    res["tramos"] = (res.get("tramos") or [])[:8]
+    return res
+
+
+@mcp.tool()
 async def list_saved_routes(ctx: Context) -> dict:
     """Tus rutas guardadas (nombre, modo y puntos de paso): para las alertas de ruta y el planificador de salidas. Requiere OAuth."""
     return await _as(_need_who(ctx), "GET", "/api/rutas")

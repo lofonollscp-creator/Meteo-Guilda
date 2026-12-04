@@ -15,6 +15,7 @@ Todo lo que sigue es **opcional y desactivado por defecto**, salvo la sesión (n
 | Conversaciones con el asistente (solo texto, sin fotos) | Verlas en todos los dispositivos, el MCP y que el asistente retome lo hablado | Consentimiento: la persona activa «Guardar en tu cuenta» en la app | `conversaciones` | 12 meses sin tocarse (máx. 200) | Historial de conversaciones; `DELETE /api/conversaciones`; borrar la cuenta |
 | Partes de salida (ruta, horas, grupo y notas que escribe quien lo crea) | Compartir el plan con el grupo por un enlace | Acción de la persona (botón «Compartir parte»); el enlace es público para quien lo tenga | `partes` | 7 días (se borran al caducar) | Anularlo (`DELETE /api/parte/{token}`); borrar la cuenta |
 | Diario de salidas (fechas, recorrido aproximado ≤ 12 puntos, previsión y medidas, valoración y notas) | Comparar previsión y realidad y calcular tus límites | Acción de la persona (apuntar la salida) | `diario` | Hasta que la borres (máx. 300) | Borrar cada salida; descarga de datos; borrar la cuenta |
+| Observaciones enviadas (tipo, intensidad, texto, posición a ~100 m y foto sin metadatos) | Que otras personas sepan qué está pasando cerca | Acción de la persona (botón «Enviar») | `reportes` | Se muestran 6 h (posición a ~1 km, sin autor); se borran a los 7 días | Borrar cada una; descarga de datos; borrar la cuenta |
 | **Credenciales de LoTW, eQSL y QRZ** (cifradas con Fernet; solo se muestra el usuario o los 4 últimos caracteres) | Subir contactos e importar confirmaciones | Consentimiento (las introduce ella, solo en la web) | `qsl_credenciales` | Hasta que las quite | «Quitar» en Radio → Cuaderno → Servicios; borrar la cuenta |
 | Lugares que pide verificar (hasta 5, redondeados a ~1 km, con su nombre) | Informe «Quién acierta más» en sus lugares | Ejecución del servicio (los elige ella) | `verif_extra_sub` (el lugar y sus datos de verificación son comunes) | Hasta que los quite | Quitar en el informe; borrar la cuenta |
 | **Fotos enviadas al asistente** (dic-2026) | Que la IA describa el cielo, las nubes o un aparato | **Consentimiento** (la adjunta ella) | No se guardan: viajan con la pregunta al proveedor de IA elegido y en el historial del chat del dispositivo solo queda «foto» | 0 | — |
@@ -41,7 +42,7 @@ caracteres como mucho, y se **borra a las 24 h** (`aprs_estaciones`). Los datos 
 
 ## Ejercicio de derechos
 - **Acceso y portabilidad**: Ajustes → Memoria → «Descargar todos mis datos» (`/api/me/datos`). No incluye las claves de API.
-- **Supresión**: Ajustes → Cuenta → «Borrar mis ajustes y claves» (`DELETE /api/me`) elimina ajustes, claves, memoria y conversaciones del asistente, dispositivos de notificaciones, alertas, rutas guardadas, partes de salida, diario de salidas y credenciales de LoTW, eQSL y QRZ.
+- **Supresión**: Ajustes → Cuenta → «Borrar mis ajustes y claves» (`DELETE /api/me`) elimina ajustes, claves, memoria y conversaciones del asistente, dispositivos de notificaciones, alertas, rutas guardadas, partes de salida, diario de salidas, observaciones enviadas y credenciales de LoTW, eQSL y QRZ.
 - **Retirada del consentimiento**: desactivar la memoria / las notificaciones.
 - Cualquier otra solicitud: a la persona responsable de Guilda Work.
 

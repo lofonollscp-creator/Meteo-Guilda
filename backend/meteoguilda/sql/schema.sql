@@ -248,3 +248,19 @@ CREATE TABLE IF NOT EXISTS aprs_reputacion (
   callsign TEXT PRIMARY KEY, estado TEXT NOT NULL, sesgo_c REAL, sesgo_dia_c REAL, sesgo_noche_c REAL, horas INTEGER NOT NULL DEFAULT 0,
   actualizada TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Observaciones de las personas (ver reportes.py): se ven 6 h, se borran a los 7 días; foto JPEG sin metadatos
+CREATE TABLE IF NOT EXISTS reportes (
+  id BIGSERIAL PRIMARY KEY, sub TEXT NOT NULL, tipo TEXT NOT NULL, intensidad SMALLINT, texto TEXT, lat REAL NOT NULL, lon REAL NOT NULL,
+  geom GEOGRAPHY(Point, 4326) NOT NULL, foto BYTEA, creado TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS reportes_geom ON reportes USING GIST (geom);
+CREATE INDEX IF NOT EXISTS reportes_creado ON reportes (creado DESC);
+CREATE INDEX IF NOT EXISTS reportes_sub ON reportes (sub, creado DESC);
+
+-- Cumbres SOTA (lista oficial, renovada cada 7 días) y parques POTA vistos (ver activacion.py)
+CREATE TABLE IF NOT EXISTS cumbres (
+  ref TEXT PRIMARY KEY, programa TEXT NOT NULL, nombre TEXT NOT NULL, lat REAL NOT NULL, lon REAL NOT NULL, alt_m INT, puntos INT,
+  geom GEOGRAPHY(Point, 4326) NOT NULL, actualizado TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS cumbres_geom ON cumbres USING GIST (geom);
