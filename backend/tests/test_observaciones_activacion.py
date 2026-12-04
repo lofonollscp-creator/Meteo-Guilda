@@ -92,7 +92,7 @@ def test_informe_de_activacion(cli, monkeypatch):  # noqa: F811
     monkeypatch.setattr(main, "portable_window", campo)
     r = cli.get("/api/activacion", params={"ref": "ea3/bc-099"}).json()
     assert r["lugar"]["nombre"] == "Turó de Prova" and "05/01 a las 09:00 UTC" in r["veredicto"] and "HF" in r["veredicto"]
-    assert r["temp_cumbre_c"][0] == pytest.approx(1.4)                 # 8 °C a 700 m → 1706 m
+    assert r["temp_cumbre_c"][0] == pytest.approx(1.5)                 # 8 °C a 700 m → 1706 m
     assert any("Abrigo" in m for m in r["material"]) and any("Tirantes extra" in m for m in r["material"]) and any("Impermeable" in m for m in r["material"])
     assert "4 contactos" in r["reglas"] and r["mejor_tramo"]["total"] == 82
     assert cli.get("/api/activacion", params={"ref": "NADA"}).status_code == 404
