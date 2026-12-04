@@ -54,6 +54,9 @@ def test_proximas_tramos_y_bloques():
     assert b["4h"]["eur_kwh"] == pytest.approx(0.06, abs=1e-4)
     assert px["frase"].startswith("Ahora la luz está a 0,150 €/kWh (media); la hora más barata es mañana a las 03:00 (0,040 €/kWh)")
     assert energia.proximas(_lista(), datetime(2031, 2, 1, tzinfo=timezone.utc))["horas"] == []
+    assert px["frase"].endswith("Precios conocidos hasta el 08/01 a las 01:00.")
+    assert energia.proximas(_lista()[:47], AHORA)["frase"].endswith("Precios conocidos hasta el final de mañana.")
+    assert energia.proximas(_lista()[:23], AHORA)["frase"].endswith("Precios conocidos hasta medianoche.")
 
 
 def test_bloque_con_hueco_no_es_seguido():

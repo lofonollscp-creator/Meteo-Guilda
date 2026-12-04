@@ -361,10 +361,19 @@ def proximas(lista: list[dict], ahora: datetime) -> dict:
     b = bloques["1h"]
     if b and b["desde"] != a["hora"][:16]:
         t += f"; la hora más barata es {_dia(b['desde'], a['hora'][:10])} a las {b['desde'][11:16]} ({b['eur_kwh']:.3f} €/kWh)".replace(".", ",", 1)
-    t += f". Precios conocidos hasta {_dia(hs[-1]['hora'], a['hora'][:10])} a las {_mas_una(hs[-1]['hora'])[11:16]}."
+    t += f". Precios conocidos hasta {_hasta(hs[-1]['hora'], a['hora'][:10])}."
     return {"horas": hs, "ahora": a, "resumen": {"min": {"hora": mn["hora"], "eur_kwh": mn["eur_kwh"]}, "max": {"hora": mx["hora"], "eur_kwh": mx["eur_kwh"]},
                                                   "media_eur_kwh": round(media, 4)},
             "tramos": tramos(hs), "mejores_bloques": bloques, "frase": t}
+
+
+def _hasta(ultima: str, hoy: str) -> str:
+    """Fin de la última hora con precio en palabras: «medianoche», «el final de mañana» o «mañana a las 01:00»."""
+    fin = _mas_una(ultima)
+    if fin[11:16] == "00:00":
+        d = _dia(ultima, hoy)
+        return "medianoche" if d == "hoy" else f"el final de {d}"
+    return f"{_dia(fin, hoy)} a las {fin[11:16]}"
 
 
 @router.get("/api/energia/precios")
