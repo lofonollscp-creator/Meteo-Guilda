@@ -142,6 +142,64 @@ def _madrid(utc: datetime):
         return timezone(timedelta(hours=1))
 
 
+def periodo_2_0td(loc: str) -> str:
+    """Periodo de la tarifa 2.0TD por la hora local: punta (10–14 y 18–22 de lunes a viernes), llano (8–10, 14–18 y 22–24) y valle
+    (0–8 y todo el fin de semana; los festivos nacionales también son valle, aquí no se distinguen)."""
+    d = datetime.fromisoformat(loc)
+    if d.weekday() >= 5 or d.hour < 8:
+        return "valle"
+    return "punta" if 10 <= d.hour < 14 or 18 <= d.hour < 22 else "llano"
+
+
+def niveles(hs: list[dict]) -> list[dict]:
+    """Añade a cada hora con precio su `nivel` (barata / media / cara, por tercios de los precios de esas horas: barata hasta el percentil 33,
+    cara por encima del 67) y su `periodo` 2.0TD. Si casi no hay diferencia (< 1 cént.), todas son «media». Devuelve la misma lista."""
+    ps = sorted(x["eur_kwh"] for x in hs if x.get("eur_kwh") is not None)
+    n = len(ps)
+    for x in hs:
+        p = x.get("eur_kwh")
+        if p is None or n < 3 or ps[-1] - ps[0] < 0.01:
+            x["nivel"] = None if p is None else "media"
+        else:
+            q1, q2 = ps[(n - 1) // 3], ps[2 * (n - 1) // 3]
+            x["nivel"] = "barata" if p <= q1 and p < ps[-1] else "cara" if p > q2 else "media"
+        if "hora" in x:
+            x["periodo"] = periodo_2_0td(x["hora"])
+    return hs
+
+
+def tramos(hs: list[dict]) -> list[dict]:
+    """Horas seguidas del mismo nivel juntas: [{desde, hasta, nivel, precio_medio_eur_kwh, horas}] (para pintar la franja del día)."""
+    out: list[dict] = []
+    for x in hs:
+        if x.get("eur_kwh") is None:
+            continue
+        u = out[-1] if out else None
+        if u and u["nivel"] == x["nivel"] and u["hasta"] == x["hora"][:16]:
+            u["_p"].append(x["eur_kwh"])
+            u["hasta"] = _mas_una(x["hora"])
+        else:
+            out.append({"desde": x["hora"][:16], "hasta": _mas_una(x["hora"]), "nivel": x["nivel"], "_p": [x["eur_kwh"]]})
+    for t in out:
+        ps = t.pop("_p")
+        t["precio_medio_eur_kwh"], t["horas"] = round(sum(ps) / len(ps), 4), len(ps)
+    return out
+
+
+def bloque_mas_barato(hs: list[dict], duracion_h: int, hasta_h: int = 24) -> dict | None:
+    """Las `duracion_h` horas seguidas más baratas de las próximas `hasta_h` (solo precio): {desde, hasta, eur_kwh} o None."""
+    con = [x for x in hs[:hasta_h] if x.get("eur_kwh") is not None]
+    mejor = None
+    for i in range(0, len(con) - duracion_h + 1):
+        b = con[i:i + duracion_h]
+        if any(_mas_una(b[k]["hora"]) != b[k + 1]["hora"][:16] for k in range(len(b) - 1)):
+            continue                                              # hueco en los precios: no son horas seguidas
+        m = sum(x["eur_kwh"] for x in b) / len(b)
+        if mejor is None or m < mejor["eur_kwh"] - 1e-9:
+            mejor = {"desde": b[0]["hora"][:16], "hasta": _mas_una(b[-1]["hora"]), "eur_kwh": round(m, 4)}
+    return mejor
+
+
 def ventanas(hs: list[dict], consumo_kwh: float, duracion_h: int, top: int = 3) -> list[dict]:
     """Bloques de `duracion_h` horas seguidas: coste de red, % cubierto por el sol. Los `top` mejores sin solaparse."""
     c = consumo_kwh / duracion_h
@@ -188,7 +246,7 @@ def _dia(loc: str, hoy: str) -> str:
 
 def calcular(rad: dict | None, lista_precios: list[dict] | None, inst: dict, ahora: datetime | None = None) -> dict:
     ahora = ahora or datetime.now(timezone.utc)
-    hs = horas(rad, lista_precios, inst, ahora)
+    hs = niveles(horas(rad, lista_precios, inst, ahora))
     vs = ventanas(hs, inst["consumo_kwh"], inst["duracion_h"]) if hs else []
     hoy = hs[0]["hora"][:10] if hs else ahora.strftime("%Y-%m-%d")
     por_dia: dict[str, float] = {}
@@ -201,7 +259,8 @@ def calcular(rad: dict | None, lista_precios: list[dict] | None, inst: dict, aho
         baratas = sorted(con_precio, key=lambda x: x["eur_kwh"])[:4]
         precio = {"ahora_eur_kwh": hs[0]["eur_kwh"], "min": {"hora": mn["hora"], "eur_kwh": mn["eur_kwh"]}, "max": {"hora": mx["hora"], "eur_kwh": mx["eur_kwh"]},
                   "media_eur_kwh": round(sum(x["eur_kwh"] for x in con_precio) / len(con_precio), 4),
-                  "horas_baratas": sorted(x["hora"] for x in baratas), "hasta": con_precio[-1]["hora"]}
+                  "horas_baratas": sorted(x["hora"] for x in baratas), "hasta": con_precio[-1]["hora"],
+                  "nivel_ahora": hs[0].get("nivel"), "tramos": tramos(hs)}
     return {"instalacion": {k: inst.get(k) for k in ("kwp", "inclinacion", "orientacion", "consumo_kwh", "duracion_h")},
             "horas": hs, "ventanas": vs, "produccion_por_dia_kwh": {k: round(v, 1) for k, v in por_dia.items()}, "precio": precio,
             "frase": frase(vs, inst, hoy, precio, por_dia), "tarifa": "PVPC (Red Eléctrica)" if precio else None}
@@ -281,17 +340,49 @@ async def energia(request: Request, lat: float = Query(ge=-90, le=90), lon: floa
     return await _respuesta(request, lat, lon, inst)
 
 
+def proximas(lista: list[dict], ahora: datetime) -> dict:
+    """Precio de la luz desde la hora en curso: cada hora con su nivel (barata/media/cara, por tercios de estas horas) y periodo 2.0TD,
+    la hora de ahora, mínimo, máximo, media, tramos del mismo nivel y los bloques más baratos de 1, 2, 3 y 4 h."""
+    tz = _madrid(ahora)
+    hs = []
+    for p in lista:
+        u = datetime.strptime(p["utc"], "%Y-%m-%dT%H").replace(tzinfo=timezone.utc)
+        if u + timedelta(hours=1) <= ahora:
+            continue
+        hs.append({"hora": u.astimezone(tz).strftime("%Y-%m-%dT%H:00"), "utc": p["utc"], "eur_kwh": p["eur_kwh"]})
+    niveles(hs)
+    if not hs:
+        return {"horas": [], "ahora": None, "resumen": None, "tramos": [], "mejores_bloques": {}, "frase": "Aún no hay precios para las próximas horas."}
+    mn, mx = min(hs, key=lambda x: x["eur_kwh"]), max(hs, key=lambda x: x["eur_kwh"])
+    media = sum(x["eur_kwh"] for x in hs) / len(hs)
+    bloques = {f"{h}h": bloque_mas_barato(hs, h, 36) for h in (1, 2, 3, 4)}
+    a = hs[0]
+    t = f"Ahora la luz está a {a['eur_kwh']:.3f} €/kWh ({a['nivel']})".replace(".", ",", 1)
+    b = bloques["1h"]
+    if b and b["desde"] != a["hora"][:16]:
+        t += f"; la hora más barata es {_dia(b['desde'], a['hora'][:10])} a las {b['desde'][11:16]} ({b['eur_kwh']:.3f} €/kWh)".replace(".", ",", 1)
+    t += f". Precios conocidos hasta {_dia(hs[-1]['hora'], a['hora'][:10])} a las {_mas_una(hs[-1]['hora'])[11:16]}."
+    return {"horas": hs, "ahora": a, "resumen": {"min": {"hora": mn["hora"], "eur_kwh": mn["eur_kwh"]}, "max": {"hora": mx["hora"], "eur_kwh": mx["eur_kwh"]},
+                                                  "media_eur_kwh": round(media, 4)},
+            "tramos": tramos(hs), "mejores_bloques": bloques, "frase": t}
+
+
 @router.get("/api/energia/precios")
 async def precios_api(request: Request):
-    """Precio horario de la luz (PVPC, €/kWh) de hoy y, desde las ~20:30, de mañana. Horas en UTC y en hora peninsular."""
+    """Precio horario de la luz (PVPC, €/kWh) de hoy y, desde las ~20:30, de mañana (`precios`, horas en UTC y en hora peninsular), y
+    `proximas`: desde la hora en curso, cada hora con su nivel (barata/media/cara) y periodo 2.0TD, la de ahora, resumen, tramos y
+    los bloques más baratos de 1–4 h."""
     from .main import limit
     limit(request, "point")
     lista = await precios(request.app.state.http)
     if lista is None:
         raise HTTPException(502, "Precio de Red Eléctrica no disponible ahora")
-    tz = _madrid(datetime.now(timezone.utc))
+    ahora = datetime.now(timezone.utc)
+    tz = _madrid(ahora)
     return {"precios": [{**p, "hora": datetime.strptime(p["utc"], "%Y-%m-%dT%H").replace(tzinfo=timezone.utc).astimezone(tz).strftime("%Y-%m-%dT%H:00")} for p in lista],
-            "tarifa": "PVPC 2.0TD (Red Eléctrica, apidatos.ree.es)", "unidad": "€/kWh"}
+            "proximas": proximas(lista, ahora),
+            "tarifa": "PVPC 2.0TD (Red Eléctrica, apidatos.ree.es)", "unidad": "€/kWh",
+            "nota": "Término de energía del PVPC, sin impuestos ni término de potencia."}
 
 
 @router.get("/api/energia/instalacion")

@@ -262,6 +262,45 @@ async def save_solar_setup(ctx: Context, kwp: float, tilt: float = 30, orientati
 
 
 @mcp.tool()
+async def electricity_prices_next_hours() -> dict:
+    """Precio de la luz (PVPC, España) desde la hora en curso: cada hora con nivel (barata/media/cara) y periodo 2.0TD, el de ahora,
+    mínimo, máximo, media, tramos del mismo nivel y los bloques más baratos de 1, 2, 3 y 4 h. Es la parte `proximas` de electricity_prices."""
+    r = await _call("GET", "/api/energia/precios")
+    return {**(r.get("proximas") or {}), "tarifa": r.get("tarifa"), "nota": r.get("nota")} if isinstance(r, dict) else r
+
+
+@mcp.tool()
+async def appliance_catalog() -> dict:
+    """Catálogo de aparatos de casa con potencia y uso típicos (nevera, lavadora, termo, coche eléctrico, emisora de HF…) para electricity_consumption."""
+    return await _call("GET", "/api/energia/aparatos")
+
+
+@mcp.tool()
+async def electricity_consumption(appliances: list[dict], lat: float | None = None, lon: float | None = None, fixed_price: float | None = None) -> dict:
+    """Cuánto gastan y cuestan los aparatos enchufados: kWh/día y /mes, €/mes con el PVPC de las próximas 24 h (o `fixed_price` €/kWh),
+    desglose y cuándo poner lo que se puede mover de hora (y lo que ahorrarías). Cada aparato: {nombre o id del catálogo, cantidad?, potencia_w?,
+    horas_dia?, usos_semana?, kwh_uso?, kwh_dia?, standby_w?, desplazable?, duracion_h?}; los del catálogo se completan con valores típicos."""
+    body = {"aparatos": appliances, "lat": lat, "lon": lon, "precio_fijo": fixed_price}
+    return await _call("POST", "/api/energia/consumo", json={k: v for k, v in body.items() if v is not None})
+
+
+@mcp.tool()
+async def my_appliances(ctx: Context, fixed_price: float | None = None) -> dict:
+    """Consumo y coste de los aparatos que la persona tiene guardados en su cuenta (lista y cálculo). Requiere OAuth."""
+    who = _need_who(ctx)
+    lista = await _as(who, "GET", "/api/energia/aparatos/mios")
+    if not (lista or {}).get("aparatos"):
+        return {"aparatos": [], "nota": "No tiene aparatos guardados: usa save_my_appliances"}
+    return await _as(who, "GET", "/api/energia/consumo/mio", params={"precio_fijo": fixed_price} if fixed_price else None)
+
+
+@mcp.tool()
+async def save_my_appliances(ctx: Context, appliances: list[dict]) -> dict:
+    """Guarda (sustituye) la lista de aparatos de la persona, con el formato de electricity_consumption (máx. 60). Requiere OAuth."""
+    return await _as(_need_who(ctx), "PUT", "/api/energia/aparatos/mios", json={"aparatos": appliances})
+
+
+@mcp.tool()
 async def sporadic_e(lat: float, lon: float, band: Literal["6m", "4m", "2m"] = "6m") -> dict:
     """Esporádica E AHORA con spots reales de PSKReporter (últimos 15 min, caché compartida de 5 min): estado para ese QTH (cerrada, en la zona,
     abierta), nubes (puntos medios de los saltos, con locator, distancia y rumbo desde el QTH, y hasta dónde se llegaría), recepciones cerca,

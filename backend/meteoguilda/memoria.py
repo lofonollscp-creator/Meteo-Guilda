@@ -19,7 +19,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from . import account, alertas, conversaciones, db, diario, energia, mis_actividades, partes, qsl_servicios, reportes, reglas, rutas_guardadas, verif
+from . import account, alertas, consumo_luz, conversaciones, db, diario, energia, mis_actividades, partes, qsl_servicios, reportes, reglas, rutas_guardadas, verif
 
 router = APIRouter()
 CATS = {"actividad": "Actividades", "lugar": "Lugares", "radio": "Radioafición", "unidades": "Unidades y formato", "estilo": "Estilo de respuesta", "otro": "Otras"}
@@ -159,6 +159,7 @@ def exportar(request: Request):
               "partes_de_salida": partes.de_persona(user["sub"]), "diario_de_salidas": diario.de_persona(user["sub"]),
               "actividades": mis_actividades.de_persona(user["sub"]),
               "energia_instalacion": energia.de_persona(user["sub"]),
+              "energia_aparatos": consumo_luz.de_persona(user["sub"]),
               "observaciones_enviadas": reportes.de_persona(user["sub"]),
               "servicios_qsl": qsl_servicios.de_persona(user["sub"]),
               "lugares_verificados": [{k: v for k, v in x.items() if k != "comparaciones"} for x in verif.mis_lugares(user["sub"])],
