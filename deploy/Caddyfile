@@ -34,11 +34,10 @@
 		reverse_proxy api:8000
 	}
 	# Partes de salida compartidos con el grupo: token aleatorio de 128 bits que caduca a los 7 días (ver partes.py); solo GET.
-	@parte {
-		path /api/parte/*
-		method GET
-	}
-	handle @parte {
+	# Con un solo path para que Caddy la ordene antes que `handle /api/*` (un matcher con path + method se ordena detrás y exigía sesión).
+	handle /api/parte/* {
+		@no_get not method GET HEAD
+		respond @no_get 405
 		reverse_proxy api:8000
 	}
 	# Servidor MCP: valida su propio token (OAuth o MG_MCP_TOKEN) y anuncia dónde autenticarse.
