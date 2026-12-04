@@ -55,6 +55,7 @@ TIPOS = {
     "ruta": "Tiempo en una ruta guardada",
     "parte": "Parte del día",
     "actividad": "Buen momento para una actividad",
+    "mar": "Buen mar para una actividad",
 }
 
 
@@ -107,12 +108,17 @@ class ActividadP(BaseModel):
     actividad_id: int                                 # una de las de mis_actividades.py (con su lugar): avisa una vez por franja que se abre en 36 h
 
 
-MODELOS = {"tropo": TropoP, "hf": HfP, "satelite": SateliteP, "meteo": MeteoP, "ruta": RutaP, "parte": ParteP, "actividad": ActividadP}
+class MarP(_Lugar):
+    actividad: Literal["baño", "kayak", "paddle", "vela", "surf", "pesca"] = "baño"
+    orientacion_mar: float | None = Field(None, ge=0, lt=360)       # hacia dónde queda el mar (la app la recibe del parte); sin ella, no se mira el terral
+
+
+MODELOS = {"tropo": TropoP, "hf": HfP, "satelite": SateliteP, "meteo": MeteoP, "ruta": RutaP, "parte": ParteP, "actividad": ActividadP, "mar": MarP}
 VENTANA_ACTIVIDAD_H = 36
 
 
 class AlertaIn(BaseModel):
-    tipo: Literal["tropo", "hf", "satelite", "meteo", "ruta", "parte", "actividad"]
+    tipo: Literal["tropo", "hf", "satelite", "meteo", "ruta", "parte", "actividad", "mar"]
     nombre: str | None = Field(None, max_length=80)
     params: dict = Field(default_factory=dict)
 
@@ -392,6 +398,23 @@ async def evaluar(a: dict, memo: _Memo, p: dict, ahora: datetime, sub: str | Non
                              (f"{w['prob_lluvia_max_pct']} % de modelos con lluvia" if w.get("prob_lluvia_max_pct") else "sin lluvia")) if x]
         return [{"clave": f"act:{aid}:{w['desde_utc'][:13]}", "titulo": f"Buen momento: {act['nombre']}{donde}", "url": "/#/forecast", "cuando": ahora,
                  "cuerpo": f"{cuando.capitalize()}: se cumplen todos tus límites (" + ", ".join(extra) + ").", "valor": w["horas"]}]
+    if t == "mar":
+        from . import mar_parte
+        marine = await memo.get("mar", q["lat"], q["lon"])
+        try:
+            resumen = await memo.get("resumen", q["lat"], q["lon"])
+        except RuntimeError:
+            resumen = None
+        r = mar_parte.construir(marine, resumen, q["actividad"], q.get("orientacion_mar"))
+        if not r.get("hay_mar") or not r["ventanas"] or not r["horas"]:
+            return []
+        w = r["ventanas"][0]
+        if datetime.fromisoformat(w["desde"]) - datetime.fromisoformat(r["horas"][0]["hora"]) > timedelta(hours=24):
+            return []
+        return [{"clave": f"mar:{aid}:{w['desde'][:13]}", "titulo": f"Buen mar para {r['nombre'].lower()}{lugar}", "url": "/#/forecast", "cuando": ahora, "valor": w["horas"],
+                 "cuerpo": f"{w['desde'][8:10]}/{w['desde'][5:7]} de {w['desde'][11:16]} a {w['hasta'][11:16]}: olas "
+                           + (f"{w['ola_m'][0]:.1f}–{w['ola_m'][1]:.1f} m" if w.get("ola_m") else "—")
+                           + (f", rachas hasta {w['racha_max_kmh']} km/h" if w.get("racha_max_kmh") is not None else "") + f", bandera orientativa {w['bandera']}."}]
     if t == "ruta":
         ruta = rutas_guardadas.una(sub, q["ruta_id"]) if sub else None
         if not ruta:
@@ -525,6 +548,8 @@ def catalogo() -> dict:
                                     "baja hasta él, °C; calor °C; nieve cm en 24 h; aviso: nivel 1-3)",
                            "ruta": "ruta_id (de /api/rutas), variable, umbral",
                            "parte": "lat, lon, nombre?, hora (0-23, hora local a partir de la que se manda; una vez al día)",
+                           "mar": "lat, lon, nombre?, actividad (baño | kayak | paddle | vela | surf | pesca), orientacion_mar? (grados hacia el mar): "
+                                  "avisa una vez por franja buena de día que empiece en las próximas 24 h",
                            "actividad": "actividad_id (de /api/actividades, con lugar guardado): avisa una vez por franja buena que empiece en las próximas 36 h"}}
 
 

@@ -364,6 +364,24 @@ async def compare_places(places: list[dict]) -> dict:
 
 
 @mcp.tool()
+async def sea_report(lat: float, lon: float, activity: Literal["baño", "kayak", "paddle", "vela", "surf", "pesca"] = "baño",
+                     sea_bearing: float | None = None) -> dict:
+    """Parte de mar y playa para una actividad en 48 h: por hora, nivel (0 bien, 1 precaución, 2 desaconsejado) y motivos (olas, viento, rachas,
+    terral, tormenta, agua fría), bandera orientativa de baño, temperatura del agua, mareas (pleamar/bajamar) y mejores franjas de día.
+    `sea_bearing`: grados hacia el mar abierto si los sabes (si no, se estiman para detectar el terral). Orientativo: manda la bandera del socorrista."""
+    params: dict = {"lat": lat, "lon": lon, "actividad": activity}
+    if sea_bearing is not None:
+        params["orientacion_mar"] = sea_bearing
+    return await _call("GET", "/api/mar/parte", params=params)
+
+
+@mcp.tool()
+async def sea_activities() -> dict:
+    """Actividades del parte de mar (baño, kayak, paddle, vela, surf, pesca) y los umbrales que usa cada una."""
+    return await _call("GET", "/api/mar/actividades")
+
+
+@mcp.tool()
 async def get_sea_state(lat: float, lon: float) -> dict:
     """Estado del mar de un punto costero: altura y periodo del oleaje, mar de fondo, dirección, temperatura del agua y estado Douglas, ahora y 48 h.
     `hay_mar=false` si el punto está tierra adentro."""
@@ -558,13 +576,15 @@ async def list_alerts(ctx: Context) -> dict:
 
 
 @mcp.tool()
-async def create_alert(ctx: Context, tipo: Literal["tropo", "hf", "satelite", "meteo", "ruta", "parte"], params: dict, nombre: str | None = None) -> dict:
+async def create_alert(ctx: Context, tipo: Literal["tropo", "hf", "satelite", "meteo", "ruta", "parte", "actividad", "mar"], params: dict,
+                       nombre: str | None = None) -> dict:
     """Crea una alerta que te llega como notificación push a tus dispositivos (actívalas antes en la web, Ajustes → Avisos). `params` según `tipo`:
     tropo {lat, lon, nombre?, nivel: "super-refracción"|"conducto"} ·
     hf {modo: "mejora"|"tormenta"|"banda", sfi_min, kp_max, kp_min; para "banda": banda ("160 m"…"10 m"), nivel ("buena"|"abierta"), lat, lon, nombre?} ·
     satelite {norad: [ids, máx. 5], lat, lon, nombre?, min_el, antelacion_min} ·
     meteo {lat, lon, nombre?, variable: viento|racha|lluvia|oleaje|helada|calor|nieve|aviso, umbral (km/h, mm, m; helada: °C, salta si la mínima BAJA hasta él;
-    calor °C; nieve cm en 24 h; aviso: nivel 1-3)} · ruta {ruta_id (de list_saved_routes), variable, umbral} · parte {lat, lon, nombre?, hora (0-23)}.
+    calor °C; nieve cm en 24 h; aviso: nivel 1-3)} · ruta {ruta_id (de list_saved_routes), variable, umbral} · parte {lat, lon, nombre?, hora (0-23)} ·
+    actividad {actividad_id (de my_activities, con lugar)} · mar {lat, lon, nombre?, actividad: baño|kayak|paddle|vela|surf|pesca, orientacion_mar?}.
     Cada alerta avisa como mucho una vez al día (los satélites, una por paso). Requiere OAuth."""
     return await _as(_need_who(ctx), "POST", "/api/alertas", json={"tipo": tipo, "params": params, "nombre": nombre})
 
