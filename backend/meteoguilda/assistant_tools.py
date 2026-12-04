@@ -364,10 +364,10 @@ async def ejecutar(env: Entorno, nombre: str, a: dict) -> dict:
                     **{k: str(a[v])[:n] for k, v, n in (("grupo", "grupo", 80), ("plan_b", "plan_b", 400), ("titulo", "titulo", 80), ("notas", "notas", 600)) if a.get(v)}}
             r = await _api(env, "POST", "/api/partes", cuenta=bool(env.sub), json=body)
             pt = r.get("parte") or {}
-            out["tarjeta"] = {"tipo": "parte", "lugar": pt.get("titulo") or out["lugar"], "enlace": r.get("enlace"), "nivel": (pt.get("nivel") or {}).get("nivel"),
-                              "salida": pt.get("salida"), "llegada": pt.get("llegada"), "hora_limite": pt.get("hora_limite"), "caduca_en_dias": r.get("caduca_en_dias")}
-            res = {k: pt.get(k) for k in ("titulo", "dia", "salida", "llegada", "hora_limite", "motivo_hora_limite", "ocaso", "margen_luz_min", "nivel",
-                                          "tramos_criticos", "equipo", "avisos", "plan_b")}
+            out["tarjeta"] = {"tipo": "parte", "lugar": pt.get("titulo") or out["lugar"], "enlace": r.get("enlace"), "nivel": pt.get("nivel"),
+                              "salida": pt.get("salida_hhmm"), "llegada": pt.get("llegada_hhmm"), "hora_limite": pt.get("hora_limite"), "caduca_en_dias": r.get("caduca_en_dias")}
+            res = {k: pt.get(k) for k in ("titulo", "dia", "salida_hhmm", "llegada_hhmm", "hora_limite", "hora_limite_motivo", "ocaso_hhmm", "margen_luz_min",
+                                          "nivel_texto", "tramos_criticos", "equipo", "avisos", "plan_b")}
             return {**out, "ok": True, "resultado": {**res, "enlace": r.get("enlace"),
                                                      "nota": "Enlace público durante 7 días: quien lo tenga lo ve sin cuenta. Dáselo tal cual."}}
         if nombre == "diario_salidas":
