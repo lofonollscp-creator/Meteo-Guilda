@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 import httpx
 
 URL = "https://marine-api.open-meteo.com/v1/marine"
-VARS = ["wave_height", "wave_period", "wave_direction", "swell_wave_height", "swell_wave_period", "sea_surface_temperature"]
+VARS = ["wave_height", "wave_period", "wave_direction", "swell_wave_height", "swell_wave_period", "sea_surface_temperature", "sea_level_height_msl"]
 # Escala Douglas simplificada por altura significativa de ola (m): (límite superior, nombre, nivel 0-2)
 DOUGLAS = [(0.1, "calma", 0), (0.5, "rizada", 0), (1.25, "marejadilla", 0), (2.5, "marejada", 1), (4.0, "fuerte marejada", 2),
            (6.0, "gruesa", 2), (9.0, "muy gruesa", 2), (14.0, "arbolada", 2), (1e9, "montañosa", 2)]
@@ -53,7 +53,7 @@ def summarize(d: dict, lat: float, lon: float, now: datetime | None = None) -> d
     for i in range(i0, min(i0 + 48, len(times))):
         hs = g("wave_height", i)
         horas.append({"hora": times[i], "ola_m": hs, "periodo_s": g("wave_period", i), "dir": g("wave_direction", i),
-                      "fondo_m": g("swell_wave_height", i), "fondo_periodo_s": g("swell_wave_period", i), "agua_c": g("sea_surface_temperature", i),
+                      "fondo_m": g("swell_wave_height", i), "fondo_periodo_s": g("swell_wave_period", i), "agua_c": g("sea_surface_temperature", i), "nivel_m": g("sea_level_height_msl", i),
                       "estado": estado(hs)[0] if hs is not None else None})
     ahora = horas[0]
     vals = [x["ola_m"] for x in horas if x["ola_m"] is not None]

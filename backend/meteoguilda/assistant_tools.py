@@ -47,6 +47,9 @@ CATALOGO: dict[str, tuple[str, str]] = {
                       "la próxima franja buena de cada una de las suyas. Con accion=guardar, guarda la actividad en su cuenta (y avisar=sí la avisa cuando se abra una franja).",
                       "actividad, lugar, accion (consultar|guardar), temp_min, temp_max, viento_max, racha_max (km/h), lluvia_max (mm/3 h), "
                       "prob_lluvia_max (%), desde, hasta (horas), dias (lista 0=lunes…6=domingo), duracion_h, avisar"),
+    "parte_mar": ("Parte de mar y playa para una actividad (baño, kayak, paddle, vela, surf, pesca) en 48 h: si está bien, con precaución o "
+                  "desaconsejado y por qué (olas, viento, rachas, TERRAL que aleja de la orilla, tormenta, agua fría), bandera orientativa de baño, "
+                  "temperatura del agua, mareas y mejores franjas de día. Recuerda que manda la bandera del socorrista.", "lugar, actividad"),
     "reportar": ("Propone enviar una observación de lo que la persona ve AHORA donde está (ella confirma con un botón): tipo despejado|nubes|llovizna|lluvia|"
                  "chubasco|nieve|aguanieve|granizo|niebla|tormenta|viento|helada|calima, intensidad 1-3 y texto corto. Solo si dice lo que está viendo.",
                  "tipo, intensidad, texto, lugar (por defecto aquí)"),
@@ -83,8 +86,9 @@ CATALOGO: dict[str, tuple[str, str]] = {
                        "accion, nombre, ruta_guardada o desde/hasta, inicio (ISO), valoracion (1-5), vuelta (sí/no), notas"),
     "crear_alerta": ("Propone crear una alerta (ella confirma con un botón): tiempo en un lugar (variable viento|racha|lluvia|oleaje|helada|calor|nieve|aviso y umbral "
                      "en km/h, mm, m, °C (helada: salta si la mínima baja hasta ese valor, p. ej. 0), cm de nieve o nivel 1-3) o condiciones de HF "
-                     "(modo mejora|tormenta, kp para tormenta, o modo banda con banda 160m…10m y lugar: avisa cuando esa banda se abre allí).",
-                     "tipo (meteo|hf), lugar, variable, umbral, modo, banda, kp"),
+                     "(modo mejora|tormenta, kp para tormenta, o modo banda con banda 160m…10m y lugar: avisa cuando esa banda se abre allí) o buen mar "
+                     "(tipo mar con lugar costero y actividad baño|kayak|paddle|vela|surf|pesca: avisa cuando se abre una franja buena de día en 24 h).",
+                     "tipo (meteo|hf|mar), lugar, variable, umbral, modo, banda, kp, actividad"),
     "conversaciones": ("Busca en las conversaciones anteriores que la persona guardó en su cuenta (título y fragmentos) para retomar lo que se habló "
                        "(«lo que hablamos de la ruta del sábado»). Solo si ella se refiere a algo hablado antes.", "consulta (palabras clave)"),
 }
@@ -581,6 +585,17 @@ async def ejecutar(env: Entorno, nombre: str, a: dict) -> dict:
                 al = {"tipo": "hf", "nombre": f"{b} m abierta en {p['name']}"[:80],
                       "params": {"modo": "banda", "banda": f"{b} m", "nivel": "abierta" if a.get("nivel") == "abierta" else "buena",
                                  "lat": round(p["lat"], 4), "lon": round(p["lon"], 4), "nombre": p["name"][:80]}}
+            elif tipo == "mar":
+                from . import mar_parte
+                act = str(a.get("actividad") or "baño").strip().lower().replace("bano", "baño")
+                if act not in mar_parte.ACTIVIDADES:
+                    raise ErrorHerramienta("Actividad no válida: " + ", ".join(mar_parte.ACTIVIDADES))
+                p = await resolver(env, a.get("lugar")) if a.get("lugar") else (env.casa or env.viendo)
+                if not p:
+                    raise ErrorHerramienta("Indica la playa o el lugar de la costa")
+                out["lugar"] = p["name"]
+                al = {"tipo": "mar", "nombre": f"Buen mar para {mar_parte.ACTIVIDADES[act]['label'].lower()} en {p['name']}"[:80],
+                      "params": {"lat": round(p["lat"], 4), "lon": round(p["lon"], 4), "nombre": p["name"][:80], "actividad": act}}
             elif tipo == "hf":
                 modo = "tormenta" if a.get("modo") == "tormenta" or a.get("kp") else "mejora"
                 prm: dict = {"modo": modo}
@@ -617,6 +632,16 @@ async def ejecutar(env: Entorno, nombre: str, a: dict) -> dict:
         out["lugar"] = p["name"]
         c = {"lat": p["lat"], "lon": p["lon"]}
         out["lugar_ref"] = _lug(env, p)
+        if nombre == "parte_mar":
+            act = str(a.get("actividad") or "baño").strip().lower()
+            r = await _api(env, "GET", "/api/mar/parte", params={**c, "actividad": act})
+            if not r.get("hay_mar"):
+                return {**out, "ok": True, "resultado": {"hay_mar": False, "nota": r.get("nota")}}
+            ah = r.get("ahora") or {}
+            r = {"lugar": p["name"], "actividad": r["nombre"], "frase": r["frase"], "bandera_ahora": r["bandera_ahora"], "agua_c": r["agua_c"],
+                 "ahora": {k: ah.get(k) for k in ("ola_m", "periodo_s", "viento_kmh", "racha_kmh", "viento_dir", "terral", "nivel", "motivos")},
+                 "ventanas": r["ventanas"][:4], "mareas": r["mareas"], "orientacion": r["orientacion"]["texto"], "nota": r["nota"]}
+            return {**out, "ok": True, "resultado": r}
         if nombre == "prevision":
             d = await _api(env, "GET", "/api/forecast", params=c)
             r = {"lugar": p["name"], "datos": ai.ai_view(d["datos"], 12)}
@@ -728,7 +753,7 @@ ETIQUETAS = {"buscar_lugar": "Búsqueda de lugar", "prevision": "Previsión de m
              "satelites": "Pasos de satélite", "astro": "Sol y luna", "portatil": "Operación portátil", "ventanas_radio": "Ventanas de radio",
              "locator": "Locator", "anotar_qso": "Anotar contacto", "probabilidades": "Probabilidades (conjuntos)",
              "proximas_horas": "Próximas 3 horas", "acierto_modelos": "Acierto de los modelos", "cluster_dx": "Clúster DX", "aprs_cerca": "APRS cercano",
-             "planificar_salida": "Planificador de salidas", "parte_salida": "Parte de salida", "reportar": "Enviar observación", "tiempo_evento": "El tiempo a esa hora", "mejor_momento": "Tu mejor momento", "activacion": "Activación SOTA/POTA", "diario_salidas": "Diario de salidas", "crear_alerta": "Crear alerta", "avisar_paso": "Aviso de paso", "recordar": "Recordar preferencia", "guardar_lugar": "Guardar lugar", "usar_como_mi_ubicacion": "Mi ubicación"}
+             "planificar_salida": "Planificador de salidas", "parte_salida": "Parte de salida", "reportar": "Enviar observación", "tiempo_evento": "El tiempo a esa hora", "mejor_momento": "Tu mejor momento", "parte_mar": "Parte de mar", "activacion": "Activación SOTA/POTA", "diario_salidas": "Diario de salidas", "crear_alerta": "Crear alerta", "avisar_paso": "Aviso de paso", "recordar": "Recordar preferencia", "guardar_lugar": "Guardar lugar", "usar_como_mi_ubicacion": "Mi ubicación"}
 
 
 def resumen_uso(res: list[dict]) -> list[dict]:
