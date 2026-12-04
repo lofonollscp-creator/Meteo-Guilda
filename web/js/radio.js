@@ -298,8 +298,19 @@ async function propagacion() {
       <div class="card"><h3>${icon("globe", 16)} Ubicación</h3><div class="kv"><span>Locator</span><span>${esc(p.locator)}</span></div><div class="kv"><span>Coordenadas</span><span>${at.lat.toFixed(3)}, ${at.lon.toFixed(3)}</span></div></div></div>
     <section class="sec"><div class="label">Gradiente de refractividad, 72 h <em>más negativo = más alcance</em></div><div class="strip" id="tstrip"></div><div id="tchart"></div>
       <div class="legend">${Object.entries(CAT).map(([k, c]) => `<span><i style="border-color:${c}"></i>${k}</span>`).join("")}</div>
-      <p class="empty" style="margin-top:10px">${esc(p.nota)}</p><p class="empty" style="margin-top:8px">Más información: <a href="#/learn/tropo">propagación troposférica</a> · <a href="#/learn/hf">HF y actividad solar</a>. La <b>línea gris</b> (botón del mapa) marca el amanecer/atardecer, cuando los contactos DX en HF suelen mejorar.</p></section>`;
+      <p class="empty" style="margin-top:10px">${esc(p.nota)}</p></section>
+    ${s?.kp_serie?.length ? `<section class="sec" id="kp-sec"><div class="label">Actividad geomagnética (Kp) <em>7 días observados y 3 de previsión · NOAA</em></div><div id="kpchart"></div>
+      <div class="legend"><span><i class="kpq q0"></i>Kp &lt; 4 tranquilo</span><span><i class="kpq q1"></i>4–5 agitado</span><span><i class="kpq q2"></i>≥ 5 tormenta</span><span><i class="kpq qp"></i>previsión</span></div>
+      ${s.kp_max_previsto != null ? `<p class="empty" style="margin-top:8px"><span>Máximo previsto en 3 días:</span> <b>Kp ${nf1.format(s.kp_max_previsto)}</b>${s.kp_max_previsto >= 5 ? ` · <span>tormenta geomagnética posible: HF degradado y auroras más al sur</span>` : ""}.</p>` : ""}</section>` : ""}
+    <section class="sec"><p class="empty" style="margin-top:8px">Más información: <a href="#/learn/tropo">propagación troposférica</a> · <a href="#/learn/hf">HF y actividad solar</a>. La <b>línea gris</b> (botón del mapa) marca el amanecer/atardecer, cuando los contactos DX en HF suelen mejorar.</p></section>`;
     const ax = (it) => it.map((x, i) => ({ i, label: x.time.slice(11, 13) + "h", major: false })).filter((a) => a.i % 6 === 0);
+    if (s?.kp_serie?.length && $("#kpchart")) {
+      const K = s.kp_serie, lv = (v) => (v >= 5 ? "var(--bad)" : v >= 4 ? "var(--warn)" : "var(--ok)");
+      const axk = (it) => it.map((x, i) => ({ i, d: new Date(x.t) })).filter((a) => a.d.getUTCHours() === 0).map((a) => ({ i: a.i, label: String(a.d.getUTCDate()), major: true }));
+      renderCharts($("#kpchart"), K, [{ title: "Índice Kp", sub: "cada 3 h (UTC)", draw: "pbars", H: 150, ticks: 3, range: () => [0, Math.max(6, ...K.map((x) => x.kp))], mean: (i) => K[i].kp,
+        color: (v, i) => K[i].tipo === "predicted" ? `color-mix(in srgb, ${lv(v)} 45%, transparent)` : lv(v), tickFmt: (v) => String(v),
+        refs: [{ v: 5, label: "tormenta" }], tip: (i) => `${new Date(K[i].t).toLocaleString(LOC, { weekday: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })} · Kp <b>${nf1.format(K[i].kp)}</b> · ${K[i].tipo === "predicted" ? "previsto" : K[i].tipo === "estimated" ? "estimado" : "observado"}` }], axk);
+    }
     renderStrip($("#tstrip"), S, [{ label: "Tropo", val: (i) => S[i].gradient, color: (v) => (v <= -157 ? CAT.conducto : v <= -79 ? CAT["super-refracción"] : v > 0 ? CAT["sub-refracción"] : CAT.normal), text: () => "" }], ax);
     renderCharts($("#tchart"), S, [{ title: "Gradiente N/km", sub: "", draw: "line", H: 160, range: (it) => [Math.min(-175, ...it.map((x) => x.gradient)) - 10, Math.max(20, ...it.map((x) => x.gradient)) + 10], mean: (i) => S[i].gradient,
       refs: [{ v: -79, label: "super-refracción" }, { v: -157, label: "conducto" }], tip: (i) => `${new Date(S[i].time).toLocaleString(LOC, { weekday: "short", hour: "2-digit" })} · <b>${S[i].gradient} N/km</b> · ${S[i].cat}` }], ax);

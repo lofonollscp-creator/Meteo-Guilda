@@ -147,6 +147,22 @@ async def get_forecast_data(lat: float, lon: float, ctx: Context = None) -> dict
 
 
 @mcp.tool()
+async def get_probabilities(place: str | None = None, lat: float | None = None, lon: float | None = None) -> dict:
+    """Previsión probabilista con los conjuntos de ECMWF, DWD ICON y NOAA GEFS (122 escenarios, 5 días): por tramos de 3 h, percentiles
+    10/50/90 de temperatura y racha y probabilidad de lluvia (≥ 0,2 y ≥ 2 mm) y de rachas (≥ 50 y ≥ 70 km/h); por día, probabilidad de
+    ≥ 1 y ≥ 10 mm y máxima/mínima en percentiles. Pasa `place` (slug de un lugar principal) o lat+lon. En otros puntos puede no estar
+    disponible si la cuota de Open-Meteo va justa."""
+    return await _call("GET", "/api/ensemble", params={"place": place} if place else {"lat": lat, "lon": lon})
+
+
+@mcp.tool()
+async def get_next_hours(place: str | None = None, lat: float | None = None, lon: float | None = None) -> dict:
+    """Tiempo actual y lluvia cada 15 minutos en las próximas 3 h (modelos de alta resolución ICON-D2/AROME), con una frase por reglas
+    y la lluvia medida en la última hora por las estaciones oficiales cercanas. Para «¿me mojo si salgo ya?»."""
+    return await _call("GET", "/api/ahora", params={"place": place} if place else {"lat": lat, "lon": lon})
+
+
+@mcp.tool()
 async def get_forecast_by_name(place_name: str) -> dict:
     """Busca un pueblo o ciudad por su nombre («Sitges», «Vielha», «Santa Cruz, Tenerife») y devuelve directamente sus datos previstos
     (como get_forecast_data) junto al lugar elegido y las demás coincidencias, por si hay homónimos. Evita encadenar search_place y get_forecast_data."""

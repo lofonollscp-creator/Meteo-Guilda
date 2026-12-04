@@ -76,6 +76,7 @@ export function dataCard(c, m, k) {
       ubicacion: ["Usar como Mi ubicación", `¿Pongo <b>${esc(short(c.lugar))}</b> como tu ubicación? El asistente y la previsión la usarán para «aquí».`, "Usar como Mi ubicación", "Ubicación actualizada"],
       qso: ["Anotar en el cuaderno QSL", qsoTxt(c.qso), "Anotar", "Anotado en tu cuaderno"],
       paso: ["Aviso de paso", pasoTxt(c.paso, c.lugar), "Avisarme", "Aviso programado"],
+      alerta: ["Crear alerta", `¿Creo la alerta <b>«${esc(c.alerta?.nombre || c.lugar)}»</b>? <small>Llega como notificación a tus dispositivos con las notificaciones activadas. Puedes verla y borrarla en Ajustes → Avisos.</small>`, "Crear alerta", "Alerta creada"],
       memoria: ["Recordar preferencia", `¿Quieres que recuerde esto para futuras respuestas? <b>«${esc(c.memoria?.texto || c.lugar)}»</b> <small>Puedes verlo y borrarlo en Ajustes → Memoria.</small>`, "Recordar", "Anotado en tu memoria"],
     }[c.accion] || ["Acción", "", "Hacer", "Hecho"];
     return `<div class="dcard act" ${at}><div class="dc-h"><span>${T[0]}</span></div>
@@ -96,6 +97,15 @@ export function dataCard(c, m, k) {
       <div class="dc-plot">${plot(c, "mar")}<div class="dc-tip" aria-live="polite"> </div></div>
       <div class="dc-acts"><button type="button" data-act="ask" data-q="¿Es buen momento para bañarse o salir en barca en ${esc(short(c.lugar))}?">${icon("spark", 14)} ¿Salgo al mar?</button></div></div>`;
   }
+  if (c.tipo === "probabilidad") {
+    const dn = (f) => new Date(f + "T12:00").toLocaleDateString(LOC, { weekday: "short", day: "numeric" }).replace(".", "");
+    const rows = (c.dias || []).map((d) => `<div class="pb-r"><b>${esc(dn(d.fecha))}</b><span class="pb-bar" aria-hidden="true"><i style="width:${Math.max(2, d.p_1 ?? 0)}%"></i></span>
+      <span class="num">${d.p_1 != null ? d.p_1 + "%" : "–"}</span><span class="num">${d.tmin && d.tmax ? `${fmtTemp(d.tmin.p50)} / ${fmtTemp(d.tmax.p50)}` : ""}</span></div>`).join("");
+    return `<div class="dcard" ${at}><div class="dc-h"><span>Probabilidad de lluvia · ${esc(short(c.lugar))}</span><a href="#/forecast/p/${(+c.lat).toFixed(4)},${(+c.lon).toFixed(4)},${encodeURIComponent(c.lugar)}">Abrir ${icon("right", 12)}</a></div>
+      <div class="pb-h"><span></span><span>1 mm o más</span><span></span><span>Mín / máx</span></div>${rows}
+      <p class="dc-q" style="margin-top:6px"><small>${c.miembros || ""} escenarios de ECMWF, ICON y GEFS.</small></p>
+      <div class="dc-acts"><button type="button" data-act="ask" data-q="¿Qué día es más seguro para salir sin mojarme?">${icon("spark", 14)} ¿Qué día salgo?</button></div></div>`;
+  }
   if (c.tipo === "satelites") {
     const f = (t) => new Date(t).toLocaleString(LOC, { weekday: "short", hour: "2-digit", minute: "2-digit" });
     const rows = (c.pasos || []).map((x) => `<div class="sat-r"><b>${esc(x.satelite)}</b><span>${f(x.aos)}</span><span>${x.max_el}° máx.</span><span>${Math.round((x.duracion_s || 0) / 60)} min</span></div>`).join("");
@@ -113,6 +123,7 @@ export async function accion(tipo, c) {
     return `Contacto con ${q.call} anotado`;
   }
   if (tipo === "paso") return programarPaso(c.paso);
+  if (tipo === "alerta") { await api("/api/alertas", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(c.alerta) }); return "Alerta creada"; }
   if (tipo === "memoria") { await api("/api/me/memoria/notas", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(c.memoria) }); return "Anotado en tu memoria"; }
   const lat = +(+c.lat).toFixed(4), lon = +(+c.lon).toFixed(4), name = short(c.lugar);
   if (tipo === "favorito") {

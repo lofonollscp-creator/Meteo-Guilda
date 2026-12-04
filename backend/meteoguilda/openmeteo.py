@@ -19,7 +19,10 @@ MODEL_LABELS = {"ecmwf_ifs025": "ECMWF IFS", "ecmwf_aifs025_single": "ECMWF AIFS
                 "gfs_seamless": "NOAA GFS", "meteofrance_seamless": "Météo-France (AROME/ARPEGE)", "gem_seamless": "ECCC GEM (Canadá)",
                 "ukmo_seamless": "UK Met Office", "knmi_seamless": "KNMI HARMONIE", "dmi_seamless": "DMI HARMONIE (Dinamarca)",
                 "metno_seamless": "MET Noruega", "meteoswiss_icon_seamless": "MeteoSwiss ICON", "italia_meteo_arpae_icon_2i": "ARPAE ICON 2I (Italia)",
-                "jma_seamless": "JMA (Japón)"}
+                "jma_seamless": "JMA (Japón)",
+                # no son modelos: la previsión de Guilda (modelos corregidos y ponderados, ver postproceso.py) y la media simple, que se verifican igual
+                "guilda": "Guilda (combinada y corregida)", "media": "Media simple de los modelos",
+                "conjunto": "Conjuntos ECMWF·ICON·GEFS (mediana)"}
 # Variables de las que se guarda el valor de cada modelo (para el gráfico de contraste)
 DETAIL_VARS = ("temperature_2m", "precipitation", "wind_speed_10m", "wind_gusts_10m", "cloud_cover")
 VARS = ["temperature_2m", "precipitation", "wind_speed_10m", "wind_gusts_10m", "wind_direction_10m",

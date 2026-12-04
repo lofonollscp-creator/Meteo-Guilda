@@ -8,8 +8,10 @@ from tests.test_push import FCM, SUB, _limpia
 from tests.test_v04 import cli  # noqa: F401
 
 
-def _resumen(viento=20, racha=30, lluvia=0.0):
-    return {"steps": [{"time": f"2031-01-05T{h:02d}:00", "wind_speed_10m": {"mean": viento + i}, "wind_gusts_10m": {"max": racha + 2 * i},
+def _resumen(viento=20, racha=30, lluvia=0.0, temp=8.0):
+    """Resumen como el de openmeteo.summarize: viento y rachas en m/s (aquí se dan en km/h para leer mejor las pruebas)."""
+    return {"steps": [{"time": f"2031-01-05T{h:02d}:00", "wind_speed_10m": {"mean": (viento + i) / 3.6}, "wind_gusts_10m": {"max": (racha + 2 * i) / 3.6},
+                       "temperature_2m": {"mean": temp + i},
                        "precipitation": {"mean": lluvia}} for i, h in enumerate(range(12, 36, 3))][:8]}
 
 

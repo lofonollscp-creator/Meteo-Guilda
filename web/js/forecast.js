@@ -7,6 +7,7 @@ import { getQth, hasQth, label as qthLabel, hashOf as qthHash, locate, clearQth,
 import * as verificacion from "./verificacion.js";
 import * as hoy from "./hoy.js";
 import { tmo } from "./hoy.js";
+import * as prob from "./prob.js";
 
 let ctx, places = [], favs = LS.get("mg-favs", []), recent = LS.get("mg-recent", []), snaps = {}, sel = null, req = 0, horizon = 16, last = null, lastUrl = "", lastData = null, mvar = "temp_c", hiddenModels = new Set(), offMe = null, offQth = null, locating = false;
 const ICON = { star: icon("star", 18), pin: icon("pin", 18), link: icon("link", 18), json: icon("code", 18) };
@@ -296,21 +297,22 @@ function render(d) {
   const gmin = Math.min(...c.dias.map((x) => x.temp_min_c ?? 99)), gmax = Math.max(...c.dias.map((x) => x.temp_max_c ?? -99));
   const dayRows = c.dias.map((x) => {
     const l = ((x.temp_min_c - gmin) / (gmax - gmin || 1)) * 100, w = Math.max(6, ((x.temp_max_c - x.temp_min_c) / (gmax - gmin || 1)) * 100);
-    return `<div class="day"><span class="dn">${esc(wd(x.fecha))}</span>
+    return `<div class="day" data-f="${esc(x.fecha)}"><span class="dn">${esc(wd(x.fecha))}</span>
       <div><div class="tt"><span>${fmtTemp(x.temp_min_c)}</span><span>${fmtTemp(x.temp_max_c)}</span></div><div class="rng"><i style="left:${l}%;width:${w}%;--c1:${ramp(SCALES.temp, x.temp_min_c)};--c2:${ramp(SCALES.temp, x.temp_max_c)}"></i></div></div>
-      <span class="m">${fmtLluvia(x.lluvia_mm, false)}<small>${U.lluvia}</small></span><span class="m">${fmtViento(x.racha_max_kmh, false)}<small>${U.viento}</small></span></div>`;
+      <span class="m">${fmtLluvia(x.lluvia_mm, false)}<small>${U.lluvia}</small></span><span class="m">${fmtViento(x.racha_max_kmh, false)}<small>${U.viento}</small></span><span class="pp" data-pp></span></div>`;
   }).join("");
 
   ctx.top?.({ page: lug.name, fresh: `Actualizado ${fmtTime(d.generado)} · ${nm} modelos`, place: ctx.home()?.name || "" });
   const confN = { baja: 1, media: 2, alta: 3 }[p.confianza] || 1;
   ctx.colb.innerHTML = `
   <div class="d-head"><div><h1>${esc(lug.name)}</h1><p>${area}</p></div><div class="d-actions" id="actions"></div></div>
-  <div class="badges"><span class="badge">${confBars(p.confianza)} Confianza ${esc(p.confianza)}</span><span class="badge">Actualizado ${fmtTime(d.generado)}</span><span class="badge">${nm} modelos</span><span class="badge" id="aibadge"></span></div>
+  <div class="badges"><span class="badge">${confBars(p.confianza)} Confianza ${esc(p.confianza)}</span><span class="badge">Actualizado ${fmtTime(d.generado)}</span><span class="badge">${nm} modelos</span><span class="badge" id="aibadge"></span>${c.postproceso?.aplicado ? `<span class="badge pp-on" title="${esc(t("Temperatura corregida con las estaciones de la zona"))}">${icon("spark", 12)} ${esc(t("Corregida localmente"))}</span>` : ""}</div>
   <div id="avisos" class="avisos" aria-live="polite"></div>
 
   <div class="hero" style="--tint:${tint}">
     <div class="hero-temp num" aria-label="Temperatura prevista ahora">${fmtTemp(now.temp_c.mean).replace("°", "")}<sup>${U.temp}</sup></div>
     <div class="hero-note">${near ? `Estación <b>${esc(near.nombre || near.id)}</b> (${esc(near.fuente || "APRS")}) a ${fmtDist(near.dist_km, true, 0)}${hace(near.hora)} mide <b class="num">${fmtTemp(near.temp_c, true)}</b>${difModelo(near.temp_c, now.temp_c.mean)}.` : `Media de ${nm} modelos para el tramo actual. Sin estaciones cercanas con datos fiables.`}</div>
+    ${c.postproceso?.aplicado ? `<button type="button" class="hero-pp" data-goto="ppbox">${icon("spark", 13)}<span>Temperatura corregida con las estaciones de la zona</span></button>` : ""}
     <div class="hero-now">
       ${now.viento_dir_txt ? `<span>Viento <b>${now.viento_dir_txt} ${fmtViento(now.viento_kmh?.mean)}</b></span>` : ""}
       ${now.humedad_pct ? `<span>Humedad <b>${t0(now.humedad_pct.mean)}%</b></span>` : ""}
@@ -326,6 +328,8 @@ function render(d) {
     ${mountain && iso.length ? `<div class="stat"><span class="lbl">Isocero</span><span class="num">${t0(avg(iso))}<small>m</small></span></div>` : ""}
   </div>
 
+  <section class="sec" id="now-sec" aria-label="Próximas 3 horas"><div class="label">Próximas 3 horas <em>lluvia cada 15 min</em></div><div id="nowbox"><div class="skeleton" style="height:118px"></div></div></section>
+
   <section class="sec" id="reading-sec" aria-label="Lectura">
     <div class="aiseal"><span class="ai-tag">${icon("spark", 13)}<span id="ailabel">Lectura</span></span>
       <span class="conf" title="Confianza: acuerdo entre modelos y calidad de los datos"><span class="bars" data-n="${confN}" aria-hidden="true"><i></i><i></i><i></i></span>Confianza ${esc(p.confianza)}</span>
@@ -336,7 +340,8 @@ function render(d) {
       <span>Apoyo informativo, no sustituye a los avisos oficiales. Antes de salir al monte o al mar, consulta <a href="${esc(lug.warnings_url || "https://www.aemet.es/es/eltiempo/prediccion/avisos")}" target="_blank" rel="noopener">${esc(lug.warnings_label || "AEMET")}</a>.</span></div>
   </section>
 
-  <section class="sec"><div class="label">Próximos días <em>mínima–máxima · lluvia · racha</em></div><div class="days">${dayRows}</div></section>
+  <section class="sec"><div class="label">Próximos días <em>mínima–máxima · lluvia · racha</em></div><div class="days" id="days">${dayRows}</div></section>
+  <section class="sec" id="esc-sec" aria-label="Escenarios" hidden></section>
   <section class="sec" id="oficial" hidden></section>
 
   <section class="sec"><div class="label">Horas y gráficos
@@ -357,7 +362,7 @@ function render(d) {
   <section class="sec"><div class="label">Contraste de modelos <em>¿coinciden?</em>
       <span class="seg" role="group" aria-label="Variable">${[["temp_c", "Temp"], ["lluvia_mm", "Lluvia"], ["viento_kmh", "Viento"], ["racha_kmh", "Racha"], ["nubes_pct", "Nubes"]]
         .filter(([k]) => c.por_modelo?.[k]).map(([k, l]) => `<button type="button" data-mv="${k}" aria-pressed="${mvar === k}">${l}</button>`).join("")}</span></div>
-    <p class="empty" id="mnote"></p><div class="mchips" id="mchips"></div><div id="mchart" class="chart"></div><div id="precision" class="prec" hidden></div><button class="btn ghost sm" type="button" id="vf-open" style="margin-top:8px">Quién acierta más: informe del mes</button></section>
+    <p class="empty" id="mnote"></p><div class="mchips" id="mchips"></div><div id="mchart" class="chart"></div><div id="precision" class="prec" hidden></div><div id="ppbox" class="pp-box" hidden></div><button class="btn ghost sm" type="button" id="vf-open" style="margin-top:8px">Quién acierta más: informe del mes</button></section>
 
   <section class="sec"><div class="label">Viento y cielo</div><div class="grid2">
     <div class="card rosebox"><h3>${icon("compass", 16)} Rosa de los vientos <span class="sub">próximos 5 días</span></h3><div id="rose"></div><p class="empty" style="font-size:12px;margin-top:6px">Cada pétalo: de dónde sopla y cuánto tiempo; color = velocidad media.</p></div>
@@ -374,7 +379,7 @@ function render(d) {
     <p class="empty">Cada cifra del texto se comprueba contra estos datos antes de mostrarse. Modelos (${nm}): ${esc(c.modelos.map((m) => MODEL_NAMES[m] || m).join(", "))}. Los mismos datos están disponibles para tu propia IA mediante el <a href="#/learn/mcp">servidor MCP</a>.</p>
     <details><summary>Ver tabla de datos crudos</summary><div class="tablewrap"><table><thead><tr><th>Tramo</th><th>${U.temp}</th><th>Rango</th><th>Viento</th><th>Racha</th><th>${U.lluvia}</th><th>Conf.</th></tr></thead><tbody>
       ${T.map((s) => `<tr><td>${esc(s.time.slice(5, 10).split("-").reverse().join("/"))} ${s.time.slice(11, 13)}h</td><td class="num">${t0(cv.temp(s.temp_c?.mean))}</td><td class="num">${t0(cv.temp(s.temp_c?.min))}…${t0(cv.temp(s.temp_c?.max))}</td><td class="num">${fmtViento(s.viento_kmh?.mean, false)}</td><td class="num">${fmtViento(s.racha_kmh?.max, false)}</td><td class="num">${fmtLluvia(s.lluvia_mm?.mean ?? 0, false)}</td><td>${esc(s.confianza)}</td></tr>`).join("")}</tbody></table></div></details></section>
-  <footer class="foot">Meteo Guilda combina ${nm} modelos numéricos abiertos (ECMWF, DWD ICON, NOAA GFS, Météo-France, ECCC GEM, UK Met Office, KNMI) con observaciones de balizas APRS, METAR de aeropuertos y estaciones XEMA del Meteocat. Las estaciones pueden tener errores; el sistema filtra las APRS pero no las garantiza.</footer>`;
+  <footer class="foot">Meteo Guilda combina ${nm} modelos numéricos abiertos (ECMWF, DWD ICON, NOAA GFS, Météo-France, ECCC GEM, UK Met Office, KNMI), los conjuntos de ECMWF, DWD y NOAA y observaciones de balizas APRS, METAR de aeropuertos y estaciones de AEMET y del Meteocat. En los lugares verificados, la temperatura de cada modelo se corrige con lo que miden las estaciones de la zona. Las estaciones pueden tener errores; el sistema filtra las APRS pero no las garantiza.</footer>`;
 
   paintActions();
   $("#actions").addEventListener("click", (e) => {
@@ -391,6 +396,10 @@ function render(d) {
   loadAvisos(la, lo, req);
   loadOficial(la, lo, req, c.dias);
   loadPrecision(la, lo, req);
+  prob.paintPost($("#ppbox"), c.postproceso, MODEL_NAMES);
+  $("[data-goto]", ctx.colb)?.addEventListener("click", (e) => { const tgt = $("#" + e.currentTarget.dataset.goto); if (tgt) { tgt.scrollIntoView({ behavior: "smooth", block: "center" }); tgt.querySelector("details")?.setAttribute("open", ""); } });
+  loadAhora(la, lo, req);
+  loadEnsemble(la, lo, req, T);
   $("#vf-open")?.addEventListener("click", () => verificacion.open({ lat: la, lon: lo, nombre: lug.name }));
   lazyLoad("#act-sec", () => loadActivities(la, lo));
   lazyLoad("#air-sec", () => loadAir(la, lo));
@@ -495,11 +504,43 @@ async function loadPrecision(la, lo, my) {
   const box = $("#precision"); if (!box) return;
   let r; try { r = await api(`/api/precision?lat=${la}&lon=${lo}`); } catch { return; }
   if (my !== req || !$("#precision") || !r?.disponible || !r.modelos?.length) return;
-  const top = r.modelos.slice(0, 3), peor = r.modelos.length > 3 ? r.modelos[r.modelos.length - 1] : null;
+  const reales = r.modelos.filter((m) => !["guilda", "media", "conjunto"].includes(m.modelo)), g = r.modelos.find((m) => m.modelo === "guilda"), ref = r.modelos.find((m) => m.modelo === "media");
+  const top = reales.slice(0, 3), peor = reales.length > 3 ? reales[reales.length - 1] : null;
   box.hidden = false;
   box.innerHTML = `<b>Quién acierta más en ${esc(r.lugar)}</b> <small>(temperatura a 24 h, últimos ${r.dias} días)</small>
     <ol>${top.map((m) => `<li><span>${esc(m.etiqueta)}</span><span class="num">±${fmtDTemp(m.mae_c, false)}</span></li>`).join("")}</ol>
+    ${g ? `<p class="prec-g"><span class="tag">Guilda</span> <span>Previsión corregida</span> <b class="num">±${fmtDTemp(g.mae_c, false)}</b>${ref ? ` <small>· <span>media simple</span> ±${fmtDTemp(ref.mae_c, false)}</small>` : ""}</p>` : ""}
     ${peor ? `<small>El menos acertado: ${esc(peor.etiqueta)} (±${fmtDTemp(peor.mae_c, false)}).</small>` : ""}`;
+}
+/* «Quién acierta más, lugar a lugar» en el inicio: el mejor modelo del mes en cada lugar principal y el error de la previsión de Guilda */
+async function loadAciertoLugares(my) {
+  let inf; try { inf = await api(`/api/verificacion/informe?mes=${new Date().toISOString().slice(0, 7)}`); } catch { return; }
+  const box = $("#hoy-acierto"), L = (inf?.lugares || []).filter((l) => l.principal && l.a_24h?.length);
+  if (my !== req || !box || !L.length) return;
+  const reales = (l) => l.a_24h.filter((m) => !["guilda", "media", "conjunto"].includes(m.modelo));
+  const maxMae = Math.max(...L.flatMap((l) => l.a_24h.map((m) => m.mae_c)));
+  box.hidden = false;
+  box.innerHTML = `<h2>Quién acierta más, lugar a lugar</h2><p class="small">Temperatura a 24 h este mes frente a estaciones oficiales de altitud parecida.</p>
+    <div class="ac-rows">${L.map((l) => { const b = reales(l)[0], g = l.a_24h.find((m) => m.modelo === "guilda"), r = l.a_24h.find((m) => m.modelo === "media");
+      return `<a class="ac-row" href="#/forecast/${esc(l.lugar)}"><b>${esc(l.nombre)}</b>
+        <span class="ac-m"><span>${esc(MODEL_NAMES[b?.modelo] || b?.etiqueta || "–")}</span> <span class="num">±${fmtDTemp(b?.mae_c, false)}</span></span>
+        <span class="ac-bars" aria-hidden="true">${b ? `<i class="m" style="width:${Math.round((b.mae_c / maxMae) * 100)}%"></i>` : ""}${g ? `<i class="g" style="width:${Math.round((g.mae_c / maxMae) * 100)}%"></i>` : ""}${r ? `<i class="r" style="width:${Math.round((r.mae_c / maxMae) * 100)}%"></i>` : ""}</span>
+        <span class="ac-g">${g ? `<span class="tag">Guilda</span> <span class="num">±${fmtDTemp(g.mae_c, false)}</span>` : ""}</span></a>`; }).join("")}</div>
+    <div class="esc-leg ac-leg"><span><i class="ac-k ak-m"></i>mejor modelo</span><span><i class="ac-k ak-g"></i>Guilda</span><span><i class="ac-k ak-r"></i>media simple</span><button class="btn ghost sm" type="button" id="ac-inf">Ver el informe</button></div>`;
+  $("#ac-inf")?.addEventListener("click", () => verificacion.open(null));
+}
+/* Próximas 3 h (lluvia cada 15 min) y escenarios de los conjuntos: llegan aparte y no bloquean la ficha */
+async function loadAhora(la, lo, my) {
+  let r; try { r = await api(`/api/ahora?lat=${la}&lon=${lo}`); } catch { r = null; }
+  if (my !== req || !$("#nowbox")) return;
+  if (!r) { $("#now-sec").hidden = true; return; }
+  prob.paintAhora($("#nowbox"), r);
+}
+async function loadEnsemble(la, lo, my, T) {
+  let r; try { r = await api(`/api/ensemble?lat=${la}&lon=${lo}`); } catch { r = null; }
+  if (my !== req || !$("#esc-sec")) return;
+  prob.paintDayProbs($("#days"), r);
+  prob.paintEscenarios($("#esc-sec"), r, T, axisFor);
 }
 async function loadAvisos(la, lo, my) {
   const box = $("#avisos"); if (!box) return;
@@ -749,6 +790,15 @@ function drawCharts(all, mountain) {
 const riskOf = (n) => (!n ? null : n.gust_kmh >= 70 ? [2, "Viento fuerte"] : n.gust_kmh >= 45 || n.rain_24h_mm >= 10 ? [1, "Precaución"] : [0, "Estable"]);
 const clock = (iso) => (iso ? new Date(iso).toLocaleTimeString(LOC, { hour: "2-digit", minute: "2-digit" }) : "–");
 
+/* Bloques del inicio que cada persona puede ocultar (se recuerda en el dispositivo) */
+const BLOQUES = [["ahora", "Próximas 3 horas"], ["kpis", "Datos de ahora"], ["grafico", "Gráfico de las próximas horas"], ["avisos", "Lo que conviene saber"],
+  ["mejor", "Mejor momento para…"], ["lugares", "Tus lugares"], ["acierto", "Quién acierta más, lugar a lugar"], ["radio", "Radio Guilda"]];
+const ocultos = () => LS.get("mg-hoy-ocultos", []);
+const SEL_BLOQUE = { ahora: "#hoy-now", kpis: "#hoy-kpis", grafico: "#hoy-chart", avisos: "#insights", mejor: "#hoy-best", lugares: ".hoy-places", acierto: "#hoy-acierto", radio: "#radio-now" };
+function aplicaBloques() {
+  const o = ocultos();
+  for (const [k, sel] of Object.entries(SEL_BLOQUE)) { const e = $(sel); if (e) e.classList.toggle("blk-off", o.includes(k)); }
+}
 async function home(keepPane = false) {
   sel = null; req++; last = null; lastData = null;
   renderPlaces(); renderFavs(); drawPins();
@@ -760,6 +810,7 @@ async function home(keepPane = false) {
   ctx.top?.({ page: "Hoy · " + new Date().toLocaleDateString(LOC, { weekday: "long", day: "numeric", month: "long" }), place: atName });
   ctx.colb.innerHTML = `<div class="hoy">
     <section class="hoy-brief" id="hoy-brief" aria-label="Tu día"><div class="skeleton" style="width:30%;height:26px;margin-bottom:16px"></div><div class="skeleton" style="height:96px"></div></section>
+    <section class="card hoy-now" id="hoy-now" data-blk="ahora" aria-label="Próximas 3 horas" hidden><h2>Próximas 3 horas</h2><div id="hoy-nowbox"></div></section>
     <section class="hoy-kpis" id="hoy-kpis" aria-label="Ahora">${Array.from({ length: 4 }, () => '<div class="kpi"><div class="skeleton" style="height:62px"></div></div>').join("")}</section>
     <section class="card hoy-chart" id="hoy-chart" aria-label="Próximas horas" hidden></section>
     <section class="sec insights-sec" id="insights" aria-label="Avisos útiles" hidden></section>
@@ -767,9 +818,15 @@ async function home(keepPane = false) {
       <section class="card hoy-best" id="hoy-best" aria-label="Mejor momento para"><h2>Mejor momento para</h2><div class="skeleton" style="height:170px;margin-top:12px"></div></section>
       <section class="card hoy-places" aria-label="Tus lugares"><h2>Tus lugares</h2><div class="plist" id="pg">${Array.from({ length: 4 }, () => '<div class="skeleton" style="height:52px;margin-top:10px"></div>').join("")}</div></section>
     </div>
+    <section class="card hoy-acierto" id="hoy-acierto" aria-label="Acierto por lugar" hidden></section>
     <a class="hoy-radio" id="radio-now" href="#/radio">${icon("antenna", 22)}<span class="hr-t"><b>Radio Guilda:</b> cargando condiciones…</span><span class="hr-go">Ver condiciones →</span></a>
+    <details class="hoy-cfg"><summary>Personalizar el inicio</summary><div class="hoy-cfg-l">${BLOQUES.map(([k, l]) => `<label><input type="checkbox" data-blk-t="${k}" ${ocultos().includes(k) ? "" : "checked"}> ${esc(l)}</label>`).join("")}</div></details>
   </div>`;
+  aplicaBloques();
+  ctx.colb.querySelector(".hoy-cfg")?.addEventListener("change", (e) => { const k = e.target.dataset.blkT; if (!k) return; const o = new Set(ocultos()); e.target.checked ? o.delete(k) : o.add(k); LS.set("mg-hoy-ocultos", [...o]); aplicaBloques(); });
+  api(`/api/ahora?lat=${at.lat}&lon=${at.lon}`).then((r) => { if (my !== req || !$("#hoy-nowbox")) return; $("#hoy-now").hidden = ocultos().includes("ahora"); $("#hoy-now").dataset.ok = "1"; prob.paintAhora($("#hoy-nowbox"), r); }).catch(() => {});
   hoy.paint(ctx, at, atName, atHref, () => my === req && !!$("#hoy-brief"), MODEL_NAMES);
+  loadAciertoLugares(my);
   loadInsights(at, my);
   const pcards = (list) => list.map((x) => { const r = riskOf(x.snap); return `<button class="prow" type="button" data-go="${esc(x.go)}"><span class="pr-n"><b>${esc(x.name)}</b><span>${esc(x.area)}${x.snap ? ` · racha ${fmtViento(x.snap.gust_kmh)} · ${fmtLluvia(x.snap.rain_24h_mm)}` : ""}</span></span>
       ${x.snap ? sparkline(x.snap.spark, 80, 28) : "<span></span>"}<span class="pr-t num">${x.snap ? fmtTemp(x.snap.temp_c) : "–"}</span>${r && r[0] ? `<span class="pill lv${r[0]}"><i></i>${r[1]}</span>` : ""}</button>`; }).join("");

@@ -197,3 +197,21 @@ async def test_mcp_alertas_y_rutas_en_nombre_de_la_persona(api, monkeypatch):  #
     with db.pool().connection() as con:
         assert con.execute("SELECT sub FROM alertas").fetchone()["sub"] == "mcp-ana"
         assert con.execute("SELECT modo FROM rutas_guardadas").fetchone()["modo"] == "sea"
+
+
+def test_parte_del_dia_una_vez_desde_la_hora_elegida(cli, monkeypatch):
+    _limpia_alertas(monkeypatch)
+    cli.put("/api/push/suscripcion", json=SUB)
+    r = cli.post("/api/alertas", json={"tipo": "parte", "params": {"lat": 41.49, "lon": 2.36, "nombre": "Premià", "hora": 11}})
+    assert r.status_code == 201 and r.json()["tipo_texto"] == "Parte del día"
+    assert cli.post("/api/alertas", json={"tipo": "parte", "params": {"lat": 41.49, "lon": 2.36, "hora": 25}}).status_code == 422
+    f = _fuentes(kp=3, sfi=140, racha=50)
+    assert asyncio.run(alertas.revisar(f, AHORA)) == {}                                       # 10:00 en Madrid: aún no
+    f.ensemble = lambda la, lo: asyncio.sleep(0, {"pasos": [{"lluvia": {"p_02": 30}}, {"lluvia": {"p_02": 70}}]})
+    assert asyncio.run(alertas.revisar(f, AHORA + timedelta(hours=1, minutes=5))) == {"ok": 1}
+    c = _cola()[0]
+    assert c["titulo"] == "Tu día en Premià" and "°C" in c["cuerpo"] and "prob. 70 %" in c["cuerpo"] and "HF: Kp 3, flujo 140" in c["cuerpo"]
+    assert asyncio.run(alertas.revisar(f, AHORA + timedelta(hours=5))) == {"repetida": 1}        # una vez al día
+    f2 = _fuentes(falla=("resumen", "solar"))
+    assert "no disponible" in asyncio.run(alertas.parte(alertas._Memo(f2), {"lat": 1, "lon": 2, "hora": 7}, alertas.DEF_PREFS, AHORA, "k"))["cuerpo"]
+    _limpia_alertas(monkeypatch)

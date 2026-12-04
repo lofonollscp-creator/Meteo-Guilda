@@ -127,6 +127,21 @@ ALTER TABLE verif_pred ADD COLUMN IF NOT EXISTS obs_aprs_viento REAL;
 ALTER TABLE verif_pred ADD COLUMN IF NOT EXISTS obs_aprs_lluvia REAL;
 ALTER TABLE verif_pred ADD COLUMN IF NOT EXISTS n_aprs SMALLINT;
 ALTER TABLE verif_pred ADD COLUMN IF NOT EXISTS verificada_aprs TIMESTAMPTZ;
+-- Verificación representativa (dic-2026): altitud del lugar (DEM de Open-Meteo), altitud mediana de las estaciones usadas, lo medido sin
+-- reducir y el método (2 = solo estaciones de altitud parecida y temperatura reducida a la altitud del lugar con 6,5 °C/km; 0 = descartada
+-- al no poder recalcularse). Las filas con método NULL son del método antiguo y se vuelven a verificar solas al arrancar (verif.reverificar).
+ALTER TABLE verif_pred ADD COLUMN IF NOT EXISTS alt_lugar REAL;
+ALTER TABLE verif_pred ADD COLUMN IF NOT EXISTS alt_obs REAL;
+ALTER TABLE verif_pred ADD COLUMN IF NOT EXISTS obs_c_crudo REAL;
+ALTER TABLE verif_pred ADD COLUMN IF NOT EXISTS metodo_obs SMALLINT;
+ALTER TABLE verif_pred ADD COLUMN IF NOT EXISTS alt_aprs REAL;
+-- Probabilidad de lluvia (≥ 0,2 mm en la hora, %) del modelo «conjunto» (ensemble.py): con obs_lluvia da la puntuación de Brier
+ALTER TABLE verif_pred ADD COLUMN IF NOT EXISTS prob_lluvia REAL;
+
+-- Altitud del terreno (DEM) de puntos sueltos, redondeados a ~100 m: balizas APRS y lugares (ver altitudes.py). No caduca: el relieve no cambia.
+CREATE TABLE IF NOT EXISTS altitud_punto (
+  lat3 REAL NOT NULL, lon3 REAL NOT NULL, alt REAL NOT NULL, PRIMARY KEY (lat3, lon3)
+);
 
 -- Notificaciones push (Web Push): un dispositivo suscrito por fila. El «endpoint» identifica el navegador ante su servicio de push y se trata como dato
 -- personal: se borra al desactivar, al borrar la cuenta o tras 90 días sin entregas (ver push.py). La ubicación se redondea a ~1 km.
@@ -202,3 +217,9 @@ CREATE TABLE IF NOT EXISTS aprs_estaciones (
 );
 CREATE INDEX IF NOT EXISTS aprs_estaciones_geom ON aprs_estaciones USING GIST (geom);
 CREATE INDEX IF NOT EXISTS aprs_estaciones_ts ON aprs_estaciones (ts DESC);
+
+-- Reputación de las balizas APRS (reputacion.py): congelada, al sol o desviada frente a sus vecinas; las que no están «ok» no se usan
+CREATE TABLE IF NOT EXISTS aprs_reputacion (
+  callsign TEXT PRIMARY KEY, estado TEXT NOT NULL, sesgo_c REAL, sesgo_dia_c REAL, sesgo_noche_c REAL, horas INTEGER NOT NULL DEFAULT 0,
+  actualizada TIMESTAMPTZ NOT NULL DEFAULT now()
+);

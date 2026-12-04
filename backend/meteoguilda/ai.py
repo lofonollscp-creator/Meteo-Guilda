@@ -91,6 +91,36 @@ def friendly_error(e: Exception) -> str:
     return str(e)[:160]
 
 
+_DATA_URL = re.compile(r"^data:(image/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$")
+MAX_IMAGEN_BYTES = 2_000_000
+
+
+def imagen_valida(data_url: str) -> tuple[str, str]:
+    """(tipo MIME, base64) de una foto en data URL (JPEG, PNG o WebP, ≤ 2 MB). ValueError si no vale."""
+    m = _DATA_URL.match(data_url or "")
+    if not m:
+        raise ValueError("La foto debe ser JPEG, PNG o WebP")
+    if len(m.group(2)) * 3 // 4 > MAX_IMAGEN_BYTES:
+        raise ValueError("La foto pesa demasiado (máx. 2 MB)")
+    return m.group(1), m.group(2)
+
+
+def admite_imagenes(cfg: AIConfig) -> bool:
+    """Proveedores con los que se envían fotos: Mistral (del servidor o propia), OpenAI, Anthropic y OpenRouter con clave propia. Los modelos
+    gratuitos de OpenRouter del servidor no: muchos no ven imágenes y fallarían sin explicación."""
+    return cfg.provider in ("mistral", "openai", "anthropic", "openrouter")
+
+
+def con_imagen(provider: str, texto: str, data_url: str) -> list[dict]:
+    """Contenido de un mensaje con texto y una foto, en el formato de cada proveedor."""
+    mime, b64 = imagen_valida(data_url)
+    if provider == "anthropic":
+        return [{"type": "image", "source": {"type": "base64", "media_type": mime, "data": b64}}, {"type": "text", "text": texto}]
+    if provider == "mistral":
+        return [{"type": "text", "text": texto}, {"type": "image_url", "image_url": data_url}]
+    return [{"type": "text", "text": texto}, {"type": "image_url", "image_url": {"url": data_url}}]
+
+
 async def complete(http: httpx.AsyncClient, cfg: AIConfig, system: str, messages: list[dict], *, model: str | None = None,
                    max_tokens: int = 900, temperature: float = 0.2, timeout: float = 90) -> str:
     """Una respuesta de texto del proveedor elegido. Lanza httpx.HTTPError / ValueError si falla."""
@@ -187,13 +217,16 @@ def build_context(summary: dict, stations: list[dict]) -> dict:
         if var in summary.get("por_modelo", {}):
             por_modelo[key] = {m: (kmh(s) if key in ("viento_kmh", "racha_kmh") else s) for m, s in summary["por_modelo"][var].items()}
     from .contraste import aplicar     # import local: contraste no importa ai
-    return aplicar({"ubicacion": {"lat": summary["lat"], "lon": summary["lon"], "altitud_m": summary["elevation_m"]},
-                    "modelos": summary["models"], "tramos": steps, "dias": dias, "estaciones_cercanas": stations, "por_modelo": por_modelo})
+    out = {"ubicacion": {"lat": summary["lat"], "lon": summary["lon"], "altitud_m": summary["elevation_m"]},
+           "modelos": summary["models"], "tramos": steps, "dias": dias, "estaciones_cercanas": stations, "por_modelo": por_modelo}
+    if summary.get("postproceso"):     # temperatura corregida del sesgo local de cada modelo (postproceso.py)
+        out["postproceso"] = summary["postproceso"]
+    return aplicar(out)
 
 
 def ai_view(context: dict, n: int = 16) -> dict:
     """Subconjunto del contexto que se envía al LLM (48 h por tramos + resumen diario)."""
-    return {**{k: v for k, v in context.items() if k != "por_modelo"},
+    return {**{k: v for k, v in context.items() if k not in ("por_modelo", "postproceso")},
             "tramos": [{k: v for k, v in t.items() if k not in ("viento_dir",)} for t in context["tramos"][:n]]}
 
 

@@ -69,3 +69,25 @@ def resumen(ahora: datetime | None = None) -> dict:
         return {"consultas_hoy": int(tot["v"]) if tot else 0, "personas_hoy": pers["n"], "maximo_por_persona": pers["mx"], "tope_por_persona": tope()}
     except Exception:  # noqa: BLE001
         return {"consultas_hoy": None, "personas_hoy": None, "maximo_por_persona": None, "tope_por_persona": tope()}
+
+
+def tope_imagenes() -> int:
+    try:
+        return max(0, int(os.environ.get("MG_ASISTENTE_IMAGENES_DIA", "10")))
+    except ValueError:
+        return 10
+
+
+def comprobar_imagen(sub: str, api_key: str | None, ahora: datetime | None = None) -> None:
+    """Las fotos al asistente cuestan bastante más que el texto: tope propio (MG_ASISTENTE_IMAGENES_DIA, 10 por defecto) con la IA del servidor."""
+    if not es_del_servidor(api_key):
+        return
+    t, d = tope_imagenes(), _dia(ahora)
+    try:
+        h = hashlib.sha256(f"img|{d}|{sub}".encode()).hexdigest()[:12]
+        with pool().connection() as con:
+            n = _incrementa(con, f"ia:img:{d}:{h}")
+    except Exception:  # noqa: BLE001
+        return
+    if t and n > t:
+        raise HTTPException(429, f"Has llegado al límite de {t} fotos al día con la IA del servidor. Vuelve mañana o añade tu propia clave de IA en Ajustes.")

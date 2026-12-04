@@ -11,6 +11,7 @@ function describe(a, rutas) {
   const p = a.params, lugar = p.nombre ? ` · ${p.nombre}` : "";
   if (a.tipo === "tropo") return `Tropo VHF/UHF: ${p.nivel}${lugar}`;
   if (a.tipo === "hf") return p.modo === "tormenta" ? `HF: tormenta con Kp ≥ ${p.kp_min}` : `HF: flujo solar ≥ ${p.sfi_min} y Kp ≤ ${p.kp_max}`;
+  if (a.tipo === "parte") return `Parte del día a partir de las ${String(p.hora).padStart(2, "0")}:00${lugar}`;
   if (a.tipo === "satelite") return `Satélites ${p.norad.map((n) => sats?.find((s) => s.norad === n)?.nombre || n).join(", ")} · ≥ ${p.min_el}° · ${p.antelacion_min} min antes${lugar}`;
   const v = { viento: "Viento", racha: "Rachas", lluvia: "Lluvia 24 h", oleaje: "Oleaje", aviso: "Aviso oficial" }[p.variable] || p.variable;
   const u = p.variable === "aviso" ? (p.umbral >= 3 ? "rojo" : p.umbral >= 2 ? "naranja o más" : "amarillo o más") : `≥ ${p.umbral} ${{ viento: "km/h", racha: "km/h", lluvia: "mm", oleaje: "m" }[p.variable]}`;
@@ -30,6 +31,8 @@ function campos(tipo, rutas, q) {
     <div class="field" style="margin:0;width:100px"><label for="al-el">Elevación ≥</label><input id="al-el" type="number" min="0" max="90" value="20"></div>
     <div class="field" style="margin:0;width:100px"><label for="al-ant">Minutos antes</label><input id="al-ant" type="number" min="1" max="60" value="10"></div>` : sinQth;
   if (tipo === "meteo") return q ? variable : sinQth;
+  if (tipo === "parte") return q ? `<div class="field" style="margin:0;width:150px"><label for="al-hora">A partir de las</label><select id="al-hora">${H.map((h) => `<option value="${h}"${h === 7 ? " selected" : ""}>${String(h).padStart(2, "0")}:00</option>`).join("")}</select></div>
+    <p class="note" style="margin:0;flex:1;min-width:200px">Una notificación al día con las próximas 24 h de tu ubicación: mínima y máxima, lluvia y su probabilidad, racha, aviso oficial y HF.</p>` : sinQth;
   return rutas.length ? `<div class="field" style="margin:0"><label for="al-ruta">Ruta guardada</label><select id="al-ruta">${rutas.map((r) => `<option value="${r.id}">${esc(r.nombre)}</option>`).join("")}</select></div>${variable}`
     : '<p class="note">Aún no tienes rutas guardadas: calcula una en Rutas y pulsa «Guardar ruta».</p>';
 }
@@ -40,6 +43,7 @@ function params(tipo, q) {
   if (tipo === "tropo") return { ...lugar, nivel: $("#al-niv").value };
   if (tipo === "hf") return $("#al-modo").value === "tormenta" ? { modo: "tormenta", kp_min: n("#al-kp") } : { modo: "mejora", sfi_min: n("#al-sfi"), kp_max: n("#al-kp") };
   if (tipo === "satelite") return { ...lugar, norad: $$("#al-sat option").filter((o) => o.selected).map((o) => +o.value).slice(0, 5), min_el: n("#al-el"), antelacion_min: n("#al-ant") };
+  if (tipo === "parte") return { ...lugar, hora: +$("#al-hora").value };
   const v = { variable: $("#al-var").value, umbral: n("#al-umb") };
   return tipo === "ruta" ? { ruta_id: +$("#al-ruta").value, ...v } : { ...lugar, ...v };
 }

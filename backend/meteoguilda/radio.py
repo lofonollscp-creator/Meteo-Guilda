@@ -126,6 +126,22 @@ def parse_kp(rows) -> float | None:
 _solar_cache: tuple[float, dict] = (0.0, {})
 
 
+def parse_kp_serie(rows) -> list[dict]:
+    """[{t (UTC, ISO con Z), kp, tipo: observed | estimated | predicted}] del fichero de previsión de NOAA (objetos o lista con cabecera)."""
+    out = []
+    for x in rows:
+        if isinstance(x, list):
+            if not x or x[0] == "time_tag":
+                continue
+            x = {"time_tag": x[0], "kp": x[1], "observed": x[2] if len(x) > 2 else None}
+        try:
+            out.append({"t": str(x["time_tag"])[:19].replace(" ", "T") + "Z", "kp": round(float(x.get("kp", x.get("Kp"))), 2),
+                        "tipo": x.get("observed") or "observed"})
+        except (TypeError, ValueError, KeyError):
+            continue
+    return out
+
+
 async def solar(client: httpx.AsyncClient) -> dict:
     """Kp y flujo solar de NOAA, con caché de 15 min (NOAA actualiza cada 3 h el Kp y una vez al día el flujo)."""
     global _solar_cache
@@ -142,7 +158,15 @@ async def solar(client: httpx.AsyncClient) -> dict:
         sfi = float(r.json()["Flux"])
     except Exception:  # noqa: BLE001
         pass
-    out = {"kp": kp, "sfi": sfi, **hf_outlook(kp, sfi), "fuente": "NOAA SWPC"}
+    serie = []
+    try:                                   # observado de 7 días + previsión de 3 días, cada 3 h (mismo fichero)
+        r = await client.get(f"{SWPC}/products/noaa-planetary-k-index-forecast.json", timeout=15)
+        serie = parse_kp_serie(r.json())
+    except Exception:  # noqa: BLE001
+        pass
+    prev = [x["kp"] for x in serie if x["tipo"] == "predicted"]
+    out = {"kp": kp, "sfi": sfi, **hf_outlook(kp, sfi), "fuente": "NOAA SWPC", "kp_serie": serie,
+           "kp_max_previsto": max(prev) if prev else None}
     if kp is not None or sfi is not None:
         _solar_cache = (time.time(), out)
     return out

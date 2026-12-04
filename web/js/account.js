@@ -6,6 +6,7 @@ import { infoPantalla } from "./pantalla.js";
 import * as push from "./push.js";
 import * as alertas from "./alertas.js";
 import { langChoice, setLang } from "./i18n.js";
+import { MODOS, modo, poner as ponerModo } from "./modo.js";
 
 const json = { "content-type": "application/json" };
 let ctx, dlg, tab = "ia", syncView;
@@ -91,6 +92,9 @@ function cuentaHTML() {
     <div class="field"><label for="ui-uni">${lang === "en" ? "Units" : "Unidades"}</label>
       <select id="ui-uni" data-no-i18n><option value="" ${unidadesChoice ? "" : "selected"}>${lang === "en" ? "Automatic (imperial for US English)" : "Automático (imperiales si el navegador está en inglés de EE. UU.)"}</option><option value="met" ${unidadesChoice === "met" ? "selected" : ""}>${lang === "en" ? "Metric (°C, km/h, mm, m, km)" : "Métricas (°C, km/h, mm, m, km)"}</option><option value="imp" ${unidadesChoice === "imp" ? "selected" : ""}>${lang === "en" ? "Imperial (°F, mph, in, ft, mi)" : "Imperiales (°F, mph, in, ft, mi)"}</option></select>
       <p class="note">${lang === "en" ? "Display only: alerts, thresholds and what is saved or sent stay in metric units. Pressure stays in hPa; the radio and APRS sections stay metric." : "Solo cambia lo que ves: avisos, umbrales y lo que se guarda o se envía siguen en métricas. La presión sigue en hPa; las secciones de radio y APRS, en métricas."}</p></div>
+    <div class="field"><label for="ui-modo">Pantalla</label>
+      <select id="ui-modo">${MODOS.map(([k, l]) => `<option value="${k}" ${modo() === k ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>
+      <p class="note">«Campo» agranda textos y botones y sube el contraste para usarla al sol o con guantes. «Noche roja» lo pasa todo a rojo sobre negro, mapa incluido, para no perder la visión nocturna.</p></div>
     <p class="note">Has iniciado sesión con tu cuenta de Guilda Work${me.data ? ` como <b>${esc(me.data.email || "")}</b>` : ""}.</p>
     <div class="field"><span class="lbl">Mi ubicación</span>
       <p class="note">${hasQth() ? `${esc(qthLabel(q))} · ${q.lat.toFixed(3)}°, ${q.lon.toFixed(3)}°${q.locator ? ` · ${esc(q.locator)}` : ""}` : "Sin ubicación."} La usan Previsión, Radio, el asistente y el MCP. Se guarda en este dispositivo y en tu cuenta (con precisión de unos 100 m).</p>
@@ -108,6 +112,7 @@ function cuentaHTML() {
 function bindCuenta(body) {
   $("#ui-lang", body)?.addEventListener("change", (e) => setLang(e.target.value || null));
   $("#ui-uni", body)?.addEventListener("change", (e) => setUnidades(e.target.value || null));
+  $("#ui-modo", body)?.addEventListener("change", (e) => ponerModo(e.target.value));
   $("#rec-clear", body)?.addEventListener("click", () => { LS.set("mg-recent", []); document.dispatchEvent(new CustomEvent("mg:recent")); paint(); $("#acc-res").textContent = "Historial borrado."; });
   $("#loc-go", body)?.addEventListener("click", async () => { $("#acc-res").textContent = "Buscando tu posición…"; try { await locate(); paint(); $("#acc-res").textContent = "Ubicación actualizada."; } catch (e) { $("#acc-res").textContent = e.message; } });
   $("#loc-del", body)?.addEventListener("click", () => { clearQth(); paint(); $("#acc-res").textContent = "Ubicación quitada."; });

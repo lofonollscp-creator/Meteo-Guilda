@@ -26,7 +26,7 @@ def api(clean, monkeypatch):
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     main._summaries.clear(); main._forecasts.clear(); main._hits.clear(); main._ai.clear()
 
-    async def no_sources(http, lat, lon, km=40):   # sin red: METAR/XEMA se prueban aparte en test_v04
+    async def no_sources(http, lat, lon, km=40, **kw):   # sin red: METAR/XEMA se prueban aparte en test_v04
         return []
     monkeypatch.setattr(main.sources, "nearby", no_sources)
 

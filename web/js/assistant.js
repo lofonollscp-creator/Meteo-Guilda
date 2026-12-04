@@ -144,7 +144,9 @@ function paint() {
       <div class="ctxline">${pl ? `<span class="chip on-ai">${icon("map", 13)} Hablando de <b>${esc(pl.name || "tu lugar")}</b></span>` : `<span class="chip dim">Ningún lugar abierto</span>`}${home ? `<span class="chip" title="«aquí» y «donde estoy» se refieren a tu ubicación">${icon("pin", 13)} <b>${esc(home.name)}</b></span>` : ""}${!pl && !home ? `<span class="ctx-help">Abre un lugar o activa «Mi ubicación» en Previsión para respuestas con datos reales.</span>` : ""}</div>
       <div class="msgs" id="chat-msgs" aria-live="polite"></div>
       <div class="hints" id="chat-hints"></div>
+      <div class="chat-att" id="chat-att" hidden></div>
       <form id="chat-form"><textarea id="chat-in" rows="1" maxlength="1500" placeholder="Pregunta lo que quieras…" aria-label="Mensaje"></textarea>
+        <button class="chat-mic chat-cam" type="button" id="chat-cam" aria-label="Adjuntar una foto" title="Foto del cielo, de las nubes o del panel de una emisora">${icon("camera", 18)}</button><input type="file" id="chat-file" accept="image/*" hidden>
         ${liveSupported() ? `<button class="chat-mic" type="button" id="chat-mic" aria-label="Hablar con Guilda (modo Live)" title="Modo Live: charla por voz">${icon("wave2", 18)}</button>` : ""}
         <button class="chat-send" type="submit" aria-label="Enviar" id="chat-send">${icon("up", 18)}</button></form>
       <p class="chat-foot">Modelo gratuito · puede equivocarse; los avisos oficiales mandan · <a href="#" id="chat-cfg2">Ajustes de IA</a></p></div>
@@ -158,10 +160,35 @@ function paint() {
   const ta = $("#chat-in", el);
   ta.addEventListener("input", () => { ta.style.height = "auto"; ta.style.height = Math.min(120, ta.scrollHeight) + "px"; });
   ta.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("#chat-form", el).requestSubmit(); } });
-  $("#chat-form", el).addEventListener("submit", (e) => { e.preventDefault(); const v = ta.value.trim(); if (v && !busy) { ta.value = ""; ta.style.height = "auto"; ask(v); } });
+  $("#chat-form", el).addEventListener("submit", (e) => { e.preventDefault(); const v = ta.value.trim(); if ((v || foto) && !busy) { ta.value = ""; ta.style.height = "auto"; ask(v || "¿Qué ves en esta foto?"); } });
+  const file = $("#chat-file", el);
+  $("#chat-cam", el).onclick = () => file.click();
+  file.onchange = async () => { const f = file.files?.[0]; file.value = ""; if (!f) return; try { foto = await reducir(f); pintaFoto(); ta.focus(); } catch { ctx.toast?.("No se pudo leer la foto"); } };
+  pintaFoto();
   const mic = $("#chat-mic", el);
   if (mic) mic.onclick = () => { if (!$(".live", el)) startLive({ root: el, ask: (t) => ask(t), onClose: () => $("#chat-in", el)?.focus() }); };
   drawHist(); drawMsgs(); if (full) loadSources();
+}
+/* Foto para el asistente: se reduce en el propio dispositivo (lado mayor 1024 px, JPEG) y viaja solo con la pregunta; no se guarda en el historial. */
+let foto = null;
+function reducir(f) {
+  return new Promise((ok, ko) => {
+    const img = new Image(), url = URL.createObjectURL(f);
+    img.onload = () => {
+      const k = Math.min(1, 1024 / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement("canvas");
+      c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+      ok(c.toDataURL("image/jpeg", 0.82));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); ko(new Error("imagen")); };
+    img.src = url;
+  });
+}
+function pintaFoto() {
+  const box = $("#chat-att", el); if (!box) return;
+  box.hidden = !foto;
+  box.innerHTML = foto ? `<img src="${foto}" alt=""><span>Foto adjunta: se envía con tu pregunta y no se guarda.</span><button type="button" class="icon-btn" aria-label="Quitar la foto">${icon("x", 14)}</button>` : "";
+  box.querySelector("button")?.addEventListener("click", () => { foto = null; pintaFoto(); });
 }
 function drawHist() {
   const box = $("#hist", el); if (!box) return;
@@ -181,7 +208,7 @@ const toolRow = (m) => {
 };
 const AV = () => `<span class="av" aria-hidden="true">${icon("spark", 14)}</span>`;
 function bubble(m, i, last) {
-  if (m.role === "user") return `<div class="m u" data-no-i18n>${esc(m.content)}</div>`;
+  if (m.role === "user") return `<div class="m u" data-no-i18n>${m.foto ? `<span class="m-foto">${icon("camera", 13)} foto</span> ` : ""}${esc(m.content)}</div>`;
   const foot = !m.err && m.model !== undefined ? `<div class="mf"><span class="ok-chk">${icon("check", 13)} Con datos reales</span><span class="mf-r"><small>${esc(shortModel(m.model))}</small>
     <button type="button" class="copy" data-copy="${i}" aria-label="Copiar respuesta" title="Copiar">${icon("link", 13)} Copiar</button>${last ? `<button type="button" class="copy" data-regen="1" aria-label="Volver a generar" title="Volver a generar">${icon("refresh", 13)} Regenerar</button>` : ""}</span></div>` : "";
   return `<div class="m a${m.err ? " err" : ""}">${AV()}<div class="mb">${m.err ? `<p>${esc(m.content)}</p>` : `<div class="mdx" data-no-i18n>${md(m.content)}</div>`}${(m.cards || []).map((c, k) => dataCard(c, i, k)).join("")}${toolRow(m)}${foot}</div></div>`;
@@ -264,14 +291,15 @@ async function ask(text) {
   if (busy) return null;
   if (!cur()) newChat();
   const c = cur(); busy = true; $("#chat-send", el)?.setAttribute("disabled", "");
-  c.m.push({ role: "user", content: text }); if (c.m.filter((x) => x.role === "user").length === 1) { c.t = titleOf(c.m); c.ctx = place()?.name; }
+  const img = foto; foto = null; pintaFoto();
+  c.m.push({ role: "user", content: text, ...(img ? { foto: true } : {}) }); if (c.m.filter((x) => x.role === "user").length === 1) { c.t = titleOf(c.m); c.ctx = place()?.name; }
   drawMsgs(); drawHist();
   const box = $("#chat-msgs", el), wait = document.createElement("div");
   wait.className = "m a"; wait.innerHTML = `${AV()}<div class="mb"><span class="typing" aria-label="Pensando"><i></i><i></i><i></i></span></div>`; box.appendChild(wait); box.scrollTop = box.scrollHeight;
   const pl = place();
   try {
     const body = JSON.stringify({
-      messages: c.m.filter((m) => !m.err).slice(-14).map(({ role, content }) => ({ role, content })), lat: pl?.lat, lon: pl?.lon, name: pl?.name, section: ctx.section?.(), idioma: lang, home: ctx.home?.() ? { lat: ctx.home().lat, lon: ctx.home().lon, name: ctx.home().name } : undefined });
+      messages: c.m.filter((m) => !m.err).slice(-14).map(({ role, content }) => ({ role, content })), lat: pl?.lat, lon: pl?.lon, name: pl?.name, section: ctx.section?.(), idioma: lang, ...(img ? { imagen: img } : {}), home: ctx.home?.() ? { lat: ctx.home().lat, lon: ctx.home().lon, name: ctx.home().name } : undefined });
     const d = await pedir(body, (txt) => { const mb = wait.querySelector(".mb"); if (mb) mb.innerHTML = `<span class="typing" aria-label="Pensando"><i></i><i></i><i></i></span><span class="stp" aria-live="polite">${esc(txt)}</span>`; });
     if (!d) return;
     c.m.push({ role: "assistant", content: d.answer, model: d.model, tools: d.herramientas || [], places: d.lugares || [], cards: d.tarjetas || [] });

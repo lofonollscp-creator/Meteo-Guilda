@@ -6,10 +6,14 @@ const json = { "content-type": "application/json" };
 const mesActual = () => new Date().toISOString().slice(0, 7);
 const signo = (v) => (v > 0 ? "+" : v < 0 ? "−" : "") + nf1.format(Math.abs(v));
 
+// «Modelos» que no lo son: la previsión de Guilda (corregida y ponderada), la media simple (referencia) y la mediana de los conjuntos
+const PSEUDO = { guilda: "Guilda", media: "Referencia", conjunto: "Conjuntos" };
+const tagPs = (id) => (PSEUDO[id] ? ` <span class="vm-tag vm-ps-${id}">${esc(t(PSEUDO[id]))}</span>` : "");
+
 function tabla(l) {
   if (!l.a_24h.length) return `<p class="note">${esc(l.nota || "Sin datos este mes.")}</p>`;
   return `<div class="tablewrap"><table><thead><tr><th>Modelo</th><th>Error a 24 h</th><th>Sesgo</th><th>±2 °C</th><th>Mes anterior</th><th>N</th></tr></thead><tbody>
-    ${l.a_24h.slice(0, 6).map((m, i) => `<tr><td>${i === 0 ? "<b>" : ""}${esc(m.etiqueta)}${i === 0 ? "</b>" : ""}</td><td class="num">±${nf1.format(m.mae_c)}°</td><td class="num">${signo(m.sesgo_c)}°</td><td class="num">${m.acierto_2c_pct} %</td><td class="num">${m.mae_mes_anterior_c != null ? `±${nf1.format(m.mae_mes_anterior_c)}°` : "–"}</td><td class="num">${m.n}</td></tr>`).join("")}
+    ${l.a_24h.filter((m, i) => i < 6 || PSEUDO[m.modelo]).map((m, i) => `<tr${PSEUDO[m.modelo] ? ` class="vm-ps"` : ""}><td>${i === 0 ? "<b>" : ""}${esc(m.etiqueta)}${i === 0 ? "</b>" : ""}${tagPs(m.modelo)}</td><td class="num">±${nf1.format(m.mae_c)}°</td><td class="num">${signo(m.sesgo_c)}°</td><td class="num">${m.acierto_2c_pct} %</td><td class="num">${m.mae_mes_anterior_c != null ? `±${nf1.format(m.mae_mes_anterior_c)}°` : "–"}</td><td class="num">${m.n}</td></tr>`).join("")}
     </tbody></table></div>`;
 }
 
@@ -44,11 +48,28 @@ function bloqueVar(m, ven, [k, nombre, d]) {
   if (!rs.length) return `<section class="vm-var">${head}<p class="note vm-empty">${k === "temperatura" ? "Aún no hay comparaciones suficientes en este periodo." : "Se empezó a registrar hace poco: aún no hay comparaciones suficientes."}</p></section>`;
   const cuerpo = rs.map((r) => {
     const gana = r.etiqueta === top;
-    return `<tr${gana ? ' class="vm-win"' : ""}><th scope="row">${esc(r.etiqueta)}${gana ? ' <span class="vm-tag">Mejor</span>' : ""}</th>${celda(r.oficial, d, u, maxMae, k === "lluvia")}${celda(r.aprs, d, u, maxMae, k === "lluvia")}</tr>`;
+    const cls = [gana && "vm-win", PSEUDO[r.modelo] && "vm-ps"].filter(Boolean).join(" ");
+    return `<tr${cls ? ` class="${cls}"` : ""}><th scope="row">${esc(r.etiqueta)}${gana ? ' <span class="vm-tag">Mejor</span>' : ""}${tagPs(r.modelo)}</th>${celda(r.oficial, d, u, maxMae, k === "lluvia")}${celda(r.aprs, d, u, maxMae, k === "lluvia")}</tr>`;
   }).join("");
   return `<section class="vm-var">${head}<div class="tablewrap"><table class="vm-t"><caption class="sr-only">${esc(nombre)}</caption>
     <thead><tr><th scope="col">Modelo</th><th scope="col">Estaciones oficiales</th><th scope="col">Balizas APRS</th></tr></thead><tbody>${cuerpo}</tbody></table></div>
     ${!(par?.aprs || []).length ? '<p class="note vm-empty">Balizas APRS: aún sin comparaciones suficientes.</p>' : ""}</section>`;
+}
+
+/** Probabilidad de lluvia de los conjuntos: puntuación de Brier, mejora frente a la climatología y diagrama de fiabilidad. */
+function bloqueProb(b) {
+  if (!b) return `<section class="vm-var"><h3 class="vm-h"><span>${esc(t("Probabilidad de lluvia"))}</span></h3><p class="note vm-empty">${esc(t("Los conjuntos se empezaron a verificar hace poco: aún no hay comparaciones suficientes."))}</p></section>`;
+  const S = 168, pad = 26, w = S - pad - 8, X = (v) => pad + (v / 100) * w, Y = (v) => 8 + w - (v / 100) * w, nmax = Math.max(...b.fiabilidad.map((x) => x.n));
+  const svg = `<svg class="vm-rel" viewBox="0 0 ${S} ${S}" role="img" aria-label="${esc(t("Diagrama de fiabilidad"))}">
+    ${[0, 50, 100].map((v) => `<line class="gl" x1="${X(0)}" x2="${X(100)}" y1="${Y(v)}" y2="${Y(v)}"/><text x="${pad - 4}" y="${Y(v) + 3}" text-anchor="end">${v}</text><text x="${X(v)}" y="${S - 4}" text-anchor="middle">${v}</text>`).join("")}
+    <line class="diag" x1="${X(0)}" y1="${Y(0)}" x2="${X(100)}" y2="${Y(100)}"/>
+    <polyline class="rl" points="${b.fiabilidad.map((x) => `${X(x.prevista_pct)},${Y(x.observada_pct)}`).join(" ")}"/>
+    ${b.fiabilidad.map((x) => `<circle class="rp" cx="${X(x.prevista_pct)}" cy="${Y(x.observada_pct)}" r="${(3 + 6 * Math.sqrt(x.n / nmax)).toFixed(1)}"><title>${x.prevista_pct}% → ${x.observada_pct}% (n ${x.n})</title></circle>`).join("")}</svg>`;
+  const bss = b.bss;
+  return `<section class="vm-var"><h3 class="vm-h"><span>${esc(t("Probabilidad de lluvia"))}</span> <span class="vm-best"><span>${esc(t("Conjuntos"))}</span> <b>BSS ${bss != null ? sg(bss, 2) : "–"}</b></span></h3>
+    <div class="vm-prob">${svg}<div><p class="note"><span>${esc(t("Puntuación de Brier"))}</span> <b class="num">${fmt(b.brier, 3)}</b> · <span>${esc(t("climatología"))}</span> ${fmt(b.brier_climatologia, 3)} · <span>${esc(t("llovió en el"))}</span> ${fmt(b.frecuencia_lluvia_pct, 1)} % · n ${b.n}</p>
+      <p class="note">${esc(t(bss == null ? "" : bss > 0.1 ? "Aporta información: acierta más que decir siempre la probabilidad media." : bss > 0 ? "Aporta algo de información frente a la probabilidad media." : "Aún no mejora a decir siempre la probabilidad media."))}</p>
+      <p class="note">${esc(t("Diagrama: cuando dice X %, ¿llueve X de cada 100 veces? Cuanto más cerca de la diagonal, mejor calibrado. El tamaño del punto indica cuántos casos hay."))}</p></div></div></section>`;
 }
 
 function pintarAcierto(host, m) {
@@ -57,7 +78,7 @@ function pintarAcierto(host, m) {
   const res = VARS.map(([k, nombre]) => [nombre, top[k]?.oficial || top[k]?.aprs]).filter(([, v]) => v);
   $(".vm-body", host).innerHTML = `
     ${res.length ? `<ul class="vm-res" aria-label="${esc(t("Mejor modelo por variable"))}">${res.map(([n, v]) => `<li><span>${esc(n)}</span> <b>${esc(v)}</b></li>`).join("")}</ul>` : ""}
-    ${VARS.map((v) => bloqueVar(m, ven, v)).join("")}`;
+    ${VARS.map((v) => bloqueVar(m, ven, v)).join("")}${bloqueProb(m.probabilistica)}`;
   $$("[data-ven]", host).forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.ven === ven)));
 }
 
@@ -88,10 +109,11 @@ function acierto(box, lugares, actual) {
     </div>
     <div class="vm-body" aria-live="polite"><div class="skeleton" style="height:120px;border-radius:12px"></div></div>
     <details class="field"><summary class="note">Cómo se mide</summary><div class="note vm-met">
-      <p>Cada 6 h se guarda la previsión de cada modelo y, cuando llega la hora prevista, se compara con la mediana de lo medido a 25 km o menos: estaciones oficiales (XEMA del Meteocat y METAR; la lluvia, solo XEMA) y balizas meteorológicas APRS de radioaficionados, con control de calidad.</p>
+      <p>Cada 6 h se guarda la previsión de cada modelo y, cuando llega la hora prevista, se compara con la mediana de lo medido a 25 km o menos (40 km si no hay ninguna): estaciones oficiales (AEMET, XEMA del Meteocat y METAR; la lluvia, AEMET y XEMA) y balizas meteorológicas APRS de radioaficionados con buena reputación. Solo cuentan las estaciones a menos de 350 m de altitud del lugar, y su temperatura se lleva a la altitud del lugar (6,5 °C por km).</p>
+      <p>«Guilda» es la previsión que enseña la web: cada modelo corregido de su sesgo local y ponderado por su acierto. «Referencia» es la media simple de los modelos y «Conjuntos», la mediana de los 122 escenarios de ECMWF, ICON y GEFS. Si Guilda acierta más que la referencia, la corrección funciona.</p>
       <p>Error medio: diferencia media sin signo entre lo previsto y lo medido. Sesgo: previsto menos medido; positivo = el modelo prevé de más.</p>
       <p>Viento medio a 10 m en m/s. Lluvia en mm en la hora; «acierta» = acierta si llueve o no (umbral 0,2 mm). Hacen falta al menos 3 comparaciones por modelo y periodo.</p>
-      <p>El viento, la lluvia y las balizas APRS se acaban de empezar a registrar: sus cifras irán apareciendo y ganando peso con los días. Las balizas APRS suelen estar más bajas o resguardadas, así que su sesgo de viento es esperable.</p>
+      <p>Las balizas APRS suelen estar más bajas o resguardadas, así que su sesgo de viento es esperable. Las que fallan de forma persistente (sensor parado, al sol o desviado de sus vecinas) se excluyen solas.</p>
     </div></details>`;
   box.prepend(host);
   $$("[data-ven]", host).forEach((b) => b.addEventListener("click", () => { host.dataset.periodo = b.dataset.ven; if (host._m) pintarAcierto(host, host._m); }));

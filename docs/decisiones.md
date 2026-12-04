@@ -72,3 +72,11 @@ convierten en el front con `fmtTxt`, de forma conservadora (no toca «2 m/70 cm�
 mar, comparar, modelos), Rutas y tarjetas del chat. Siguen en métricas a propósito: Radio/APRS/propagación (distancias de radio en km,
 como es habitual en radioafición), Avisos (los umbrales se escriben en métricas), Quién acierta más y Aprende. La presión sigue en hPa y las
 rutas por mar en nudos y millas náuticas.
+
+## Postproceso y verificación representativa (4-dic-2026)
+
+- **Verificar contra estaciones de altitud parecida.** La verificación comparaba Garòs (1121 m) con la mediana de las 4 estaciones XEMA más cercanas, tres de ellas de alta montaña (~2250 m): el «sesgo cálido» de +3 °C de todos los modelos era casi todo diferencia de altura. Ahora solo cuentan estaciones a ≤ 350 m de altitud del lugar y lo medido se lleva a la altitud del lugar con 6,5 °C/km; lo antiguo se recalcula con el archivo de XEMA y METAR.
+- **Corregir antes que solo ponderar.** El sesgo local (horas frías de valle, efecto de la rejilla) pesa mucho más que la diferencia de acierto entre modelos. Se corrige por hora del día con contracción bayesiana (con pocos datos, menos corrección) y después se pondera por 1/varianza del error ya corregido.
+- **Medir la propia previsión.** La previsión combinada se registra como un modelo más («guilda») junto a la media simple («media») y los conjuntos («conjunto»): así el informe enseña si la corrección mejora y, si deja de hacerlo, se pausa sola.
+- **Conjuntos con el mismo peso por centro**: la probabilidad es la media de la de cada centro (GEFS no pesa más por tener menos miembros, ni ECMWF por tener más).
+- **Radar solo para mirar**: el formato de las teselas de RainViewer no está documentado; no se calculan intensidades ni avisos a partir de sus píxeles. «Próximas 3 horas» usa la lluvia cada 15 min de los modelos de alta resolución y lo que miden las estaciones.

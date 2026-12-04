@@ -44,7 +44,7 @@ async def test_verificar_guarda_viento_lluvia_y_balizas_aprs(pg, monkeypatch):
     valida = datetime(2026, 11, 26, 18, 0, tzinfo=UTC)
     hora = "2026-11-26T18:00:00Z"
 
-    async def cerca(http, lat, lon, km=40):
+    async def cerca(http, lat, lon, km=40, **kw):
         return [{"temp_c": 11.0, "viento_kmh": 18, "lluvia_1h_mm": 0.0, "hora": hora, "fuente": "XEMA"},
                 {"temp_c": 13.0, "viento_kmh": 36, "hora": hora, "fuente": "METAR"}]
     monkeypatch.setattr(sources, "nearby", cerca)
@@ -53,7 +53,7 @@ async def test_verificar_guarda_viento_lluvia_y_balizas_aprs(pg, monkeypatch):
     _baliza("EA3BB-13", -0.05, valida + timedelta(minutes=5), 54, 8, 10)    # 12,2 °C
     _baliza("EA3CC-13", 1.5, valida, 20, 0, 0)                              # a > 25 km: fuera
     hechas = await verif.verificar(None, datetime(2026, 11, 26, 18, 30, tzinfo=UTC))
-    assert hechas == 4                                                      # 2 modelos a 12 h × (oficial + APRS)
+    assert hechas == 8                                                      # (2 modelos + «guilda» y «media») a 12 h × (oficial + APRS)
     with db.pool().connection() as con:
         r = con.execute("SELECT * FROM verif_pred WHERE modelo = 'gfs_seamless' AND lead_h = 12").fetchone()
     assert r["pred_viento"] == 6.0 and r["pred_lluvia"] == 1.0

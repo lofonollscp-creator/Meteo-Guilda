@@ -14,6 +14,7 @@ Todo lo que sigue es **opcional y desactivado por defecto**, salvo la sesión (n
 | Rutas guardadas (nombre y puntos de paso) | Alertas en ruta y planificador de salidas | Ejecución del servicio | `rutas_guardadas` | Hasta que la persona las borre (máx. 20) | Rutas → «Mis rutas guardadas»; borrar la cuenta |
 | **Credenciales de LoTW, eQSL y QRZ** (cifradas con Fernet; solo se muestra el usuario o los 4 últimos caracteres) | Subir contactos e importar confirmaciones | Consentimiento (las introduce ella, solo en la web) | `qsl_credenciales` | Hasta que las quite | «Quitar» en Radio → Cuaderno → Servicios; borrar la cuenta |
 | Lugares que pide verificar (hasta 5, redondeados a ~1 km, con su nombre) | Informe «Quién acierta más» en sus lugares | Ejecución del servicio (los elige ella) | `verif_extra_sub` (el lugar y sus datos de verificación son comunes) | Hasta que los quite | Quitar en el informe; borrar la cuenta |
+| **Fotos enviadas al asistente** (dic-2026) | Que la IA describa el cielo, las nubes o un aparato | **Consentimiento** (la adjunta ella) | No se guardan: viajan con la pregunta al proveedor de IA elegido y en el historial del chat del dispositivo solo queda «foto» | 0 | — |
 | Cuaderno QSL y favoritos | Funciones de radio y lugares | Ejecución del servicio | Perfil de sincronización (`profiles`, `qsos`) | Hasta que la persona los borre | Ajustes → Sincronización y API |
 
 ## Memoria del asistente (2.5)
@@ -40,3 +41,7 @@ caracteres como mucho, y se **borra a las 24 h** (`aprs_estaciones`). Los datos 
 - **Supresión**: Ajustes → Cuenta → «Borrar mis ajustes y claves» (`DELETE /api/me`) elimina ajustes, claves, memoria, dispositivos de notificaciones, alertas, rutas guardadas y credenciales de LoTW, eQSL y QRZ.
 - **Retirada del consentimiento**: desactivar la memoria / las notificaciones.
 - Cualquier otra solicitud: a la persona responsable de Guilda Work.
+
+## Radar, conjuntos y AEMET (dic-2026)
+
+El radar de RainViewer se sirve a través del propio servidor (`/api/radar`): el navegador no se conecta a RainViewer y no le llega la IP de quien mira el mapa. Los conjuntos de Open-Meteo y las observaciones de AEMET se piden desde el servidor con las coordenadas del lugar (las de los lugares principales o las que la persona abre), igual que el resto de la previsión. Las fotos al asistente no se guardan en el servidor.

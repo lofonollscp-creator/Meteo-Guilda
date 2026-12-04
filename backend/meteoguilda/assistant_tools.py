@@ -21,8 +21,8 @@ from . import ai, geocode
 
 log = logging.getLogger("meteoguilda.asistente")
 
-MAX_PASOS = 4          # vueltas modelo -> herramientas -> modelo
-MAX_LLAMADAS = 3       # herramientas por vuelta
+MAX_PASOS = 6          # vueltas modelo -> herramientas -> modelo
+MAX_LLAMADAS = 4       # herramientas por vuelta
 MAX_CHARS = 3200       # resultado devuelto al modelo por herramienta
 
 # nombre -> (descripción para el modelo, argumentos). «lugar» = nombre de pueblo/ciudad, «aquí» o «mi ubicación».
@@ -50,6 +50,16 @@ CATALOGO: dict[str, tuple[str, str]] = {
     "avisar_paso": ("Propone un aviso 5 min antes del próximo paso de un satélite sobre un lugar (ella confirma; suena aunque cierre la pestaña si tiene las notificaciones activadas).", "satelite (ISS, SO-50…), lugar"),
     "recordar": ("Propone recordar una preferencia de la persona para futuras respuestas (ella confirma con un botón). SOLO si ella lo pide («recuerda que…») y nunca datos personales, de salud o creencias.", "texto (≤140 caracteres), categoria (actividad, lugar, radio, unidades, estilo, otro)"),
     "locator": ("Locator Maidenhead de un lugar, o coordenadas de un locator.", "lugar o locator"),
+    "probabilidades": ("Probabilidades de los conjuntos (122 escenarios de ECMWF, ICON y GEFS): probabilidad de lluvia por día y por tramo de 3 h, "
+                       "máximas y mínimas en percentiles y rachas. Úsala para «¿qué probabilidad hay de…?» o cuando haya dudas entre modelos.", "lugar"),
+    "proximas_horas": ("Lluvia cada 15 min en las próximas 3 h y si las estaciones cercanas miden lluvia ahora («¿me mojo si salgo ya?»).", "lugar"),
+    "acierto_modelos": ("Qué modelo acierta más la temperatura en esa zona (últimos 30 días frente a estaciones oficiales) y cuánto mejora la previsión corregida de Guilda.", "lugar"),
+    "cluster_dx": ("Spots recientes del clúster DX (quién se oye y dónde).", "banda (20m, 40m…), modo (CW, SSB, FT8…)"),
+    "aprs_cerca": ("Estaciones APRS activas cerca de un lugar (móviles, fijas, meteo).", "lugar, km"),
+    "planificar_salida": ("Semáforo por tramos de una salida a la montaña, en carretera o en el mar, con mejor hora de salida y equipo.",
+                          "desde, hasta, perfil (monte|carretera|mar), salida (ISO opcional)"),
+    "crear_alerta": ("Propone crear una alerta (ella confirma con un botón): tiempo en un lugar (variable viento|racha|lluvia|oleaje|aviso y umbral en km/h, mm, m o nivel 1-3) "
+                     "o condiciones de HF (modo mejora|tormenta).", "tipo (meteo|hf), lugar, variable, umbral, modo"),
 }
 
 
@@ -57,7 +67,7 @@ def catalogo_texto() -> str:
     filas = [f"- {n}({a}): {d}" if a else f"- {n}: {d}" for n, (d, a) in CATALOGO.items()]
     return (
         "\n\nHERRAMIENTAS. Puedes consultar datos reales tú mismo para cualquier lugar, no solo el que se está viendo. Para llamar a una escribe, "
-        "sola en su línea y sin nada más en esa línea, `<tool>{\"name\":\"NOMBRE\",\"args\":{...}}</tool>` (hasta 3 por mensaje). "
+        "sola en su línea y sin nada más en esa línea, `<tool>{\"name\":\"NOMBRE\",\"args\":{...}}</tool>` (hasta 4 por mensaje). "
         "Recibirás el resultado y entonces respondes. Los argumentos `lugar`/`desde`/`hasta` admiten el nombre de un pueblo o ciudad tal como lo diría "
         "una persona («Sitges», «Vielha»), «aquí» o «mi ubicación»: la búsqueda del pueblo es automática, no hace falta buscar antes. "
         "Si hay varios con el mismo nombre añade la comarca o el país («Santa Cruz, Tenerife»).\n" + "\n".join(filas) +
@@ -287,6 +297,49 @@ async def ejecutar(env: Entorno, nombre: str, a: dict) -> dict:
                 raise ErrorHerramienta(str(e.detail)) from e
             out["tarjeta"] = {"tipo": "accion", "accion": "memoria", "lugar": texto, "memoria": {"texto": texto, "cat": cat}}
             return {**out, "ok": True, "resultado": {"propuesta": texto, "nota": "Se le ha mostrado un botón «Recordar»; no se guarda nada hasta que lo pulse. Díselo así."}}
+        if nombre == "cluster_dx":
+            prm = {k: str(a[v])[:12] for k, v in (("banda", "banda"), ("modo", "modo")) if a.get(v)}
+            r = await _api(env, "GET", "/api/dxcluster", params=prm)
+            r = {"spots": [{k: x.get(k) for k in ("dx", "frecuencia_khz", "banda", "modo", "spotter", "hora", "comentario", "pais")} for x in (r.get("spots") or [])[:12]],
+                 "nota": r.get("nota")}
+            return {**out, "ok": True, "resultado": r}
+        if nombre == "planificar_salida":
+            ps = await asyncio.gather(*(resolver(env, x) for x in [a.get("desde"), *(a.get("vias") or []), a.get("hasta")] if x))
+            if len(ps) < 2:
+                raise ErrorHerramienta("Indica desde dónde y hasta dónde")
+            body: dict = {"waypoints": [{"lat": p["lat"], "lon": p["lon"]} for p in ps]}
+            if a.get("perfil") in ("monte", "carretera", "mar"):
+                body["perfil"] = a["perfil"]
+            if a.get("salida"):
+                body["depart"] = str(a["salida"])
+            out["lugar"] = " → ".join(p["name"] for p in ps)
+            for p in ps:
+                _lug(env, p)
+            r = await _api(env, "POST", "/api/salidas", json=body)
+            r = {k: r.get(k) for k in ("perfil", "disponible", "motivo", "nivel", "texto", "mejor_ventana", "equipo", "tramos_criticos", "nota")}
+            return {**out, "ok": True, "resultado": r}
+        if nombre == "crear_alerta":
+            tipo = str(a.get("tipo") or "meteo")
+            if tipo == "hf":
+                modo = "tormenta" if a.get("modo") == "tormenta" else "mejora"
+                al = {"tipo": "hf", "nombre": "HF: " + ("tormenta geomagnética" if modo == "tormenta" else "buenas condiciones"), "params": {"modo": modo}}
+            else:
+                var = str(a.get("variable") or "")
+                if var not in ("viento", "racha", "lluvia", "oleaje", "aviso"):
+                    raise ErrorHerramienta("Variable no válida: viento, racha, lluvia, oleaje o aviso")
+                try:
+                    umbral = float(a.get("umbral"))
+                except (TypeError, ValueError) as e:
+                    raise ErrorHerramienta("Falta el umbral (km/h, mm, m o nivel 1-3)") from e
+                p = await resolver(env, a.get("lugar"))
+                out["lugar"] = p["name"]
+                _lug(env, p)
+                unidad = {"viento": "km/h", "racha": "km/h", "lluvia": "mm", "oleaje": "m", "aviso": ""}[var]
+                al = {"tipo": "meteo", "nombre": f"{var.capitalize()} ≥ {umbral:g} {unidad} en {p['name']}".strip(),
+                      "params": {"lat": round(p["lat"], 4), "lon": round(p["lon"], 4), "nombre": p["name"][:80], "variable": var, "umbral": umbral}}
+            out["tarjeta"] = {"tipo": "accion", "accion": "alerta", "lugar": al["nombre"], "alerta": al}
+            return {**out, "ok": True, "resultado": {"propuesta": al["nombre"], "nota": "Se le ha mostrado un botón de confirmación; la alerta llega como notificación "
+                                                                                     "si tiene las notificaciones activadas. No se crea nada hasta que lo pulse. Díselo así."}}
         # resto: un solo lugar
         q = a.get("lugar") or a.get("consulta") or a.get("locator")
         if nombre == "locator" and re.fullmatch(r"[A-Ra-r]{2}\d\d([A-Xa-x]{2})?", str(q or "").strip()):
@@ -345,6 +398,26 @@ async def ejecutar(env: Entorno, nombre: str, a: dict) -> dict:
             r = await _api(env, "GET", "/api/radio/ventanas", params={**c, "modo": "portatil" if a.get("modo") == "portatil" else "fijo"})
         elif nombre == "locator":
             r = await _api(env, "GET", "/api/locator", params=c)
+        elif nombre == "probabilidades":
+            e = await _api(env, "GET", "/api/ensemble", params=c)
+            if not e.get("disponible"):
+                r = {"disponible": False, "nota": "Los conjuntos no están disponibles ahora; usa la previsión normal y dilo."}
+            else:
+                r = {"miembros": e.get("miembros"), "dias": e.get("dias"), "tramos_24h": (e.get("pasos") or [])[:8], "metodo": e.get("metodo")}
+                out["tarjeta"] = {"tipo": "probabilidad", "lugar": p["name"], "lat": round(p["lat"], 4), "lon": round(p["lon"], 4),
+                                  "dias": [{"fecha": d["fecha"], "p_1": (d.get("lluvia") or {}).get("p_1"), "p_10": (d.get("lluvia") or {}).get("p_10"),
+                                            "tmax": d.get("tmax"), "tmin": d.get("tmin")} for d in (e.get("dias") or [])[:5]], "miembros": e.get("miembros")}
+        elif nombre == "proximas_horas":
+            r = await _api(env, "GET", "/api/ahora", params=c)
+        elif nombre == "acierto_modelos":
+            r = await _api(env, "GET", "/api/precision", params=c)
+            f = await _api(env, "GET", "/api/forecast", params=c)
+            pp = (f.get("datos") or {}).get("postproceso")
+            if pp:
+                r["postproceso"] = {k: pp.get(k) for k in ("aplicado", "pausado", "control")}
+        elif nombre == "aprs_cerca":
+            r = await _api(env, "GET", "/api/aprs", params={**c, "km": min(max(float(a.get("km") or 30), 1), 150)})
+            r = {"estaciones": [{k: x.get(k) for k in ("indicativo", "tipo", "dist_km", "comentario", "hace_min", "velocidad_kmh", "altitud_m")} for x in (r.get("estaciones") or [])[:12]]}
         elif nombre in ("guardar_lugar", "usar_como_mi_ubicacion"):
             out["tarjeta"] = {"tipo": "accion", "accion": "favorito" if nombre == "guardar_lugar" else "ubicacion", "lugar": p["name"], "lat": round(p["lat"], 4), "lon": round(p["lon"], 4)}
             r = {"propuesta": p["name"], "nota": "Se le ha mostrado un botón de confirmación; no se guarda nada hasta que lo pulse. Díselo así."}
@@ -376,7 +449,9 @@ ETIQUETAS = {"buscar_lugar": "Búsqueda de lugar", "prevision": "Previsión de m
              "mar": "Estado del mar", "comparar": "Comparación", "actividad": "Ventanas de actividad", "ruta": "Ruta con meteo",
              "observaciones": "Estaciones cercanas", "propagacion": "Propagación VHF", "condiciones_hf": "Condiciones HF", "repetidores": "Repetidores",
              "satelites": "Pasos de satélite", "astro": "Sol y luna", "portatil": "Operación portátil", "ventanas_radio": "Ventanas de radio",
-             "locator": "Locator", "anotar_qso": "Anotar contacto", "avisar_paso": "Aviso de paso", "recordar": "Recordar preferencia", "guardar_lugar": "Guardar lugar", "usar_como_mi_ubicacion": "Mi ubicación"}
+             "locator": "Locator", "anotar_qso": "Anotar contacto", "probabilidades": "Probabilidades (conjuntos)",
+             "proximas_horas": "Próximas 3 horas", "acierto_modelos": "Acierto de los modelos", "cluster_dx": "Clúster DX", "aprs_cerca": "APRS cercano",
+             "planificar_salida": "Planificador de salidas", "crear_alerta": "Crear alerta", "avisar_paso": "Aviso de paso", "recordar": "Recordar preferencia", "guardar_lugar": "Guardar lugar", "usar_como_mi_ubicacion": "Mi ubicación"}
 
 
 def resumen_uso(res: list[dict]) -> list[dict]:

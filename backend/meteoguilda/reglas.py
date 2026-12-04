@@ -43,7 +43,8 @@ def valor_previsto(variable: str, resumen: dict | None, mar: dict | None) -> tup
         v = [p.get("precipitation", {}).get("mean") for p in pasos]
         return (round(sum(x for x in v if x), 1), pasos[0]["time"]) if pasos else (None, None)
     var, k = ("wind_speed_10m", "mean") if variable == "viento" else ("wind_gusts_10m", "max")
-    cand = [(p.get(var, {}).get(k), p["time"]) for p in pasos if p.get(var, {}).get(k) is not None]
+    # el resumen de Open-Meteo viene en m/s (openmeteo._params) y los umbrales en km/h (antes se comparaban sin convertir: dic-2026)
+    cand = [(round(p.get(var, {}).get(k) * 3.6), p["time"]) for p in pasos if p.get(var, {}).get(k) is not None]
     return max(cand, key=lambda x: x[0]) if cand else (None, None)
 
 

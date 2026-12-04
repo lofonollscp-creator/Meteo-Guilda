@@ -26,15 +26,17 @@ def test_registrar_solo_a_las_horas_de_registro(pg):
     _limpia()
     assert verif.registrar(_raw(), SLUG, datetime(2026, 11, 26, 7, 0, tzinfo=UTC)) == 0
     n = verif.registrar(_raw(), SLUG, datetime(2026, 11, 26, 6, 10, tzinfo=UTC))
-    assert n == 4                                                     # 2 modelos × 12 h y 24 h
+    assert n == 8                                                     # (2 modelos + «guilda» y «media») × 12 h y 24 h
     with db.pool().connection() as con:
         filas = con.execute("SELECT modelo, lead_h, valida, pred_c FROM verif_pred WHERE modelo = 'icon_seamless' ORDER BY lead_h").fetchall()
     # a las 06:10 UTC = 07:10 locales → hora actual 07:00 locales (índice 7); +12 h = índice 19 (19:00 locales = 18:00 UTC)
     assert [f["lead_h"] for f in filas] == [12, 24] and filas[0]["valida"] == datetime(2026, 11, 26, 18, 0, tzinfo=UTC)
     assert abs(filas[0]["pred_c"] - 11.9) < 1e-3
-    assert verif.registrar(_raw(), SLUG, datetime(2026, 11, 26, 6, 10, tzinfo=UTC)) == 4       # repetir no duplica
+    assert verif.registrar(_raw(), SLUG, datetime(2026, 11, 26, 6, 10, tzinfo=UTC)) == 8       # repetir no duplica
     with db.pool().connection() as con:
-        assert con.execute("SELECT count(*) AS n FROM verif_pred").fetchone()["n"] == 4
+        assert con.execute("SELECT count(*) AS n FROM verif_pred").fetchone()["n"] == 8
+        media = con.execute("SELECT pred_c FROM verif_pred WHERE modelo = 'media' AND lead_h = 12").fetchone()["pred_c"]
+    assert abs(media - 11.4) < 1e-3                                   # (11,9 + 10,9) / 2
 
 
 async def test_verificar_compara_con_la_mediana_de_las_estaciones(pg, monkeypatch):
@@ -42,15 +44,15 @@ async def test_verificar_compara_con_la_mediana_de_las_estaciones(pg, monkeypatc
     verif.registrar(_raw(), SLUG, datetime(2026, 11, 26, 6, 10, tzinfo=UTC))
     hora = "2026-11-26T18:00:00Z"
 
-    async def cerca(http, lat, lon, km=40):
+    async def cerca(http, lat, lon, km=40, **kw):
         return [{"temp_c": 11.0, "hora": hora, "fuente": "XEMA"}, {"temp_c": 13.0, "hora": hora, "fuente": "METAR"},
                 {"temp_c": 20.0, "hora": "2026-11-26T15:00:00Z", "fuente": "XEMA"}]     # lectura antigua: se ignora
     monkeypatch.setattr(sources, "nearby", cerca)
-    assert await verif.verificar(None, ahora) == 2                    # los dos modelos a 12 h; las de 24 h aún no han llegado
+    assert await verif.verificar(None, ahora) == 4                    # los dos modelos y «guilda»/«media» a 12 h; las de 24 h aún no han llegado
     with db.pool().connection() as con:
         r = con.execute("SELECT obs_c, n_est FROM verif_pred WHERE modelo = 'gfs_seamless' AND lead_h = 12").fetchone()
         assert r["obs_c"] == 12.0 and r["n_est"] == 2
-        assert con.execute("SELECT count(*) AS n FROM verif_pred WHERE obs_c IS NULL").fetchone()["n"] == 2
+        assert con.execute("SELECT count(*) AS n FROM verif_pred WHERE obs_c IS NULL").fetchone()["n"] == 4
     assert await verif.verificar(None, ahora) == 0                    # ya verificadas: no se repiten
 
 

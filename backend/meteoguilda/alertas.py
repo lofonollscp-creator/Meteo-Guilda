@@ -47,6 +47,7 @@ TIPOS = {
     "satelite": "Pasos de satélite",
     "meteo": "Tiempo en un lugar",
     "ruta": "Tiempo en una ruta guardada",
+    "parte": "Parte del día",
 }
 
 
@@ -85,11 +86,15 @@ class RutaP(BaseModel):
     umbral: float
 
 
-MODELOS = {"tropo": TropoP, "hf": HfP, "satelite": SateliteP, "meteo": MeteoP, "ruta": RutaP}
+class ParteP(_Lugar):
+    hora: int = Field(7, ge=0, le=23)                 # hora local (zona de las preferencias) a partir de la que se manda
+
+
+MODELOS = {"tropo": TropoP, "hf": HfP, "satelite": SateliteP, "meteo": MeteoP, "ruta": RutaP, "parte": ParteP}
 
 
 class AlertaIn(BaseModel):
-    tipo: Literal["tropo", "hf", "satelite", "meteo", "ruta"]
+    tipo: Literal["tropo", "hf", "satelite", "meteo", "ruta", "parte"]
     nombre: str | None = Field(None, max_length=80)
     params: dict = Field(default_factory=dict)
 
@@ -172,6 +177,7 @@ class Fuentes:
     solar: Callable[[], Awaitable[dict]]
     pasos: Callable[[float, float, list[int], float, float], Awaitable[list[dict]]]
     avisos: Callable[[], Awaitable[list[dict] | None]]
+    ensemble: Callable[[float, float], Awaitable[dict | None]] | None = None
 
 
 class _Memo:
@@ -280,6 +286,10 @@ async def evaluar(a: dict, memo: _Memo, p: dict, ahora: datetime, sub: str | Non
                      "url": "/#/forecast", "cuando": ahora, "valor": v}]
         titulo, cuerpo = reglas.mensaje(q["variable"], v, hora, q["umbral"], q.get("nombre"))
         return [{"clave": f"meteo:{aid}:{dia}", "titulo": titulo, "cuerpo": cuerpo, "url": "/#/forecast", "cuando": ahora, "valor": v}]
+    if t == "parte":
+        if ahora.astimezone(_zona(p)).hour < q["hora"]:
+            return []
+        return [await parte(memo, q, p, ahora, f"parte:{aid}:{dia}")]
     if t == "ruta":
         ruta = rutas_guardadas.una(sub, q["ruta_id"]) if sub else None
         if not ruta:
@@ -303,6 +313,45 @@ async def evaluar(a: dict, memo: _Memo, p: dict, ahora: datetime, sub: str | Non
         return [{"clave": f"ruta:{aid}:{dia}", "titulo": f"Ruta «{ruta['nombre']}»: {nom.lower()} por encima de tu umbral", "cuerpo": cuerpo,
                  "url": "/#/routes", "cuando": ahora, "valor": v}]
     return []
+
+
+async def parte(memo: _Memo, q: dict, p: dict, ahora: datetime, clave: str) -> dict:
+    """«Parte del día»: las próximas 24 h del lugar en una notificación (por reglas, sin IA): mínima y máxima, lluvia con su probabilidad
+    (conjuntos), racha máxima, el aviso oficial más alto y el estado de la HF. Lo que no esté disponible se omite."""
+    nombre = q.get("nombre") or "tu lugar"
+    trozos = []
+    try:
+        steps = (await memo.get("resumen", q["lat"], q["lon"])).get("steps", [])[:8]
+        ts = [s["temperature_2m"]["mean"] for s in steps if s.get("temperature_2m")]
+        lluvia = sum((s.get("precipitation") or {}).get("mean", 0) for s in steps)
+        racha = max(((s.get("wind_gusts_10m") or {}).get("max", 0) for s in steps), default=0) * 3.6       # el resumen viene en m/s
+        if ts:
+            trozos.append(f"{min(ts):.0f}–{max(ts):.0f} °C")
+        prob = None
+        if memo.f.ensemble is not None:
+            try:
+                e = await memo.get("ensemble", q["lat"], q["lon"])
+                ps = [x["lluvia"]["p_02"] for x in (e or {}).get("pasos", [])[:8] if (x.get("lluvia") or {}).get("p_02") is not None]
+                prob = max(ps) if ps else None
+            except RuntimeError:
+                pass
+        trozos.append(("sin lluvia" if lluvia < 0.2 else f"lluvia {lluvia:.1f} mm") + (f" (prob. {prob} %)" if prob is not None and (prob >= 10 or lluvia >= 0.2) else ""))
+        trozos.append(f"racha {racha:.0f} km/h")
+    except RuntimeError:
+        trozos.append("previsión no disponible ahora")
+    try:
+        v, _, av = await _valor_meteo(memo, "aviso", q["lat"], q["lon"])
+        if av:
+            trozos.append(f"aviso {COLOR.get(av['nivel'], 'amarillo')} de {av['evento'].lower()}")
+    except RuntimeError:
+        pass
+    try:
+        s = await memo.get("solar")
+        if s.get("kp") is not None:
+            trozos.append(f"HF: Kp {s['kp']:g}" + (f", flujo {s['sfi']:g}" if s.get("sfi") is not None else ""))
+    except RuntimeError:
+        pass
+    return {"clave": clave, "titulo": f"Tu día en {nombre}", "cuerpo": "Próximas 24 h: " + " · ".join(trozos) + ".", "url": "/#/forecast", "cuando": ahora, "valor": 0}
 
 
 def entregar(sub: str, a: dict, d: dict, p: dict, ahora: datetime, endpoints: list[str]) -> str:
@@ -369,7 +418,8 @@ def catalogo() -> dict:
             "parametros": {"tropo": "lat, lon, nombre?, nivel (super-refracción | conducto)", "hf": "modo (mejora | tormenta), sfi_min (60-300), kp_max (0-9), kp_min (1-9, para tormenta)",
                            "satelite": "norad (1-5 identificadores), lat, lon, nombre?, min_el (0-90°), antelacion_min (1-60)",
                            "meteo": "lat, lon, nombre?, variable (viento | racha | lluvia | oleaje | aviso), umbral (aviso: nivel 1-3)",
-                           "ruta": "ruta_id (de /api/rutas), variable, umbral"}}
+                           "ruta": "ruta_id (de /api/rutas), variable, umbral",
+                           "parte": "lat, lon, nombre?, hora (0-23, hora local a partir de la que se manda; una vez al día)"}}
 
 
 @router.get("/api/alertas")

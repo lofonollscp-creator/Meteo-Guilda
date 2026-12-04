@@ -283,14 +283,58 @@ export const EN = {
   "Aún no hay comparaciones suficientes en este periodo.": "Not enough comparisons yet for this period.",
   "Se empezó a registrar hace poco: aún no hay comparaciones suficientes.": "Recording started recently: not enough comparisons yet.",
   "Balizas APRS: aún sin comparaciones suficientes.": "APRS beacons: not enough comparisons yet.", "Cómo se mide": "How it's measured",
-  "Cada 6 h se guarda la previsión de cada modelo y, cuando llega la hora prevista, se compara con la mediana de lo medido a 25 km o menos: estaciones oficiales (XEMA del Meteocat y METAR; la lluvia, solo XEMA) y balizas meteorológicas APRS de radioaficionados, con control de calidad.":
-    "Every 6 h each model's forecast is stored and, when the forecast time arrives, compared with the median of what was measured within 25 km: official stations (Meteocat's XEMA and METAR; rain, XEMA only) and radio amateurs' APRS weather beacons, quality-checked.",
+  "Cada 6 h se guarda la previsión de cada modelo y, cuando llega la hora prevista, se compara con la mediana de lo medido a 25 km o menos (40 km si no hay ninguna): estaciones oficiales (AEMET, XEMA del Meteocat y METAR; la lluvia, AEMET y XEMA) y balizas meteorológicas APRS de radioaficionados con buena reputación. Solo cuentan las estaciones a menos de 350 m de altitud del lugar, y su temperatura se lleva a la altitud del lugar (6,5 °C por km).":
+    "Every 6 h each model's forecast is stored and, when the forecast time arrives, compared with the median of what was measured within 25 km (40 km if there is none): official stations (AEMET, Meteocat's XEMA and METAR; rain, AEMET and XEMA) and radio amateurs' APRS weather beacons with a good track record. Only stations within 350 m of the place's altitude count, and their temperature is brought to the place's altitude (6.5 °C per km).",
+  "«Guilda» es la previsión que enseña la web: cada modelo corregido de su sesgo local y ponderado por su acierto. «Referencia» es la media simple de los modelos y «Conjuntos», la mediana de los 122 escenarios de ECMWF, ICON y GEFS. Si Guilda acierta más que la referencia, la corrección funciona.":
+    "“Guilda” is the forecast shown on the site: each model corrected for its local bias and weighted by its accuracy. “Reference” is the plain average of the models and “Ensembles” the median of the 122 ECMWF, ICON and GEFS scenarios. If Guilda beats the reference, the correction works.",
   "Error medio: diferencia media sin signo entre lo previsto y lo medido. Sesgo: previsto menos medido; positivo = el modelo prevé de más.":
     "Mean error: average unsigned difference between forecast and measurement. Bias: forecast minus measured; positive = the model forecasts too high.",
   "Viento medio a 10 m en m/s. Lluvia en mm en la hora; «acierta» = acierta si llueve o no (umbral 0,2 mm). Hacen falta al menos 3 comparaciones por modelo y periodo.":
     "Mean wind at 10 m in m/s. Rain in mm per hour; “rain hit” = gets right whether it rains or not (0.2 mm threshold). At least 3 comparisons per model and period are needed.",
-  "El viento, la lluvia y las balizas APRS se acaban de empezar a registrar: sus cifras irán apareciendo y ganando peso con los días. Las balizas APRS suelen estar más bajas o resguardadas, así que su sesgo de viento es esperable.":
-    "Wind, rain and APRS beacons have only just started being recorded: their figures will appear and gain weight over the coming days. APRS beacons are usually lower or more sheltered, so their wind bias is expected.",
+  "Las balizas APRS suelen estar más bajas o resguardadas, así que su sesgo de viento es esperable. Las que fallan de forma persistente (sensor parado, al sol o desviado de sus vecinas) se excluyen solas.":
+    "APRS beacons are usually lower or more sheltered, so their wind bias is expected. Those that fail persistently (stuck sensor, in the sun or off from their neighbours) are excluded automatically.",
+  // dic-2026: próximas 3 h, escenarios (conjuntos), postproceso, radar y fiabilidad
+  "Próximas 3 horas": "Next 3 hours", "lluvia cada 15 min": "rain every 15 min", "Estaciones cercanas sin lluvia en la última hora.": "Nearby stations: no rain in the last hour.",
+  "Lluvia cada 15 minutos de los modelos de alta resolución.": "Rain every 15 minutes from high-resolution models.", "mide": "measures", "en la última hora.": "in the last hour.",
+  "Lluvia prevista cada 15 minutos en las próximas 3 horas": "Rain forecast every 15 minutes for the next 3 hours",
+  "Probabilidad de 1 mm o más": "Probability of 1 mm or more", "de 10 mm o más": "of 10 mm or more", "prob. de lluvia": "rain prob.",
+  "Temperatura: escenarios": "Temperature: scenarios", "8 de cada 10 escenarios dentro de la banda": "8 in 10 scenarios inside the band", "mediana": "median",
+  "entre": "between", "y": "and", "Probabilidad de lluvia": "Rain probability", "% de escenarios con lluvia en el tramo de 3 h": "% of scenarios with rain in the 3-h slot",
+  "lluvia": "rain", "2 mm o más": "2 mm or more", "en el peor 10 %": "in the worst 10%", "Rachas: escenarios": "Gusts: scenarios",
+  "mediana y 9 de cada 10 escenarios por debajo": "median and 9 in 10 scenarios below", "racha": "gust", "hasta": "up to", "Escenarios": "Scenarios",
+  "conjuntos de modelos": "model ensembles", "escenarios": "scenarios", "banda: 8 de cada 10 escenarios": "band: 8 in 10 scenarios", "previsión de Guilda": "Guilda forecast",
+  "En pausa": "Paused", "Corrección local de la temperatura": "Local temperature correction", "Temperatura corregida con las estaciones de la zona": "Temperature corrected with local stations",
+  "Últimos 14 días: error medio de Guilda": "Last 14 days: Guilda's mean error", "frente a": "versus", "de la media simple": "for the plain average",
+  "Corrección y peso de cada modelo": "Correction and weight of each model", "Modelo": "Model", "Corrección": "Correction", "Peso": "Weight", "Corregida localmente": "Locally corrected",
+  "Radar de lluvia (últimas 2 h)": "Rain radar (last 2 h)", "Radar": "Radar", "Pausar": "Pause", "Reproducir": "Play", "Imagen de radar": "Radar frame", "ahora": "now",
+  "Radar no disponible ahora": "Radar unavailable right now", "Viento en los lugares principales": "Wind at the main places", "Viento": "Wind",
+  "Actividad geomagnética (Kp)": "Geomagnetic activity (Kp)", "7 días observados y 3 de previsión · NOAA": "7 days observed and 3 forecast · NOAA",
+  "Kp < 4 tranquilo": "Kp < 4 quiet", "4–5 agitado": "4–5 unsettled", "≥ 5 tormenta": "≥ 5 storm", "previsión": "forecast", "Máximo previsto en 3 días:": "Highest forecast in 3 days:",
+  "tormenta geomagnética posible: HF degradado y auroras más al sur": "geomagnetic storm possible: degraded HF and aurora further south",
+  "Índice Kp": "Kp index", "cada 3 h (UTC)": "every 3 h (UTC)", "tormenta": "storm", "previsto": "forecast", "estimado": "estimated", "observado": "observed",
+  "Quién acierta más, lugar a lugar": "Who is most accurate, place by place",
+  "Temperatura a 24 h este mes frente a estaciones oficiales de altitud parecida.": "Temperature 24 h ahead this month against official stations at a similar altitude.",
+  "mejor modelo": "best model", "Ver el informe": "See the report", "Previsión corregida": "Corrected forecast",
+  "Personalizar el inicio": "Customise the home page", "Datos de ahora": "Current data", "Gráfico de las próximas horas": "Next hours chart",
+  "Lo que conviene saber": "What to know", "Mejor momento para…": "Best time for…", "Tus lugares": "Your places", "Radio Guilda": "Radio Guilda",
+  "Pantalla": "Display", "Normal": "Normal", "Campo: más grande y con más contraste": "Field: larger and higher contrast", "Noche roja: conserva la visión nocturna": "Red night: keeps your night vision",
+  "«Campo» agranda textos y botones y sube el contraste para usarla al sol o con guantes. «Noche roja» lo pasa todo a rojo sobre negro, mapa incluido, para no perder la visión nocturna.":
+    "“Field” enlarges text and buttons and raises contrast for use in sunlight or with gloves. “Red night” turns everything red on black, map included, so you keep your night vision.",
+  "Adjuntar una foto": "Attach a photo", "Foto del cielo, de las nubes o del panel de una emisora": "Photo of the sky, the clouds or a radio's front panel",
+  "Foto adjunta: se envía con tu pregunta y no se guarda.": "Photo attached: it is sent with your question and not stored.", "Quitar la foto": "Remove the photo", "foto": "photo",
+  "No se pudo leer la foto": "The photo could not be read",
+  "Parte del día": "Daily briefing", "A partir de las": "From",
+  "Una notificación al día con las próximas 24 h de tu ubicación: mínima y máxima, lluvia y su probabilidad, racha, aviso oficial y HF.":
+    "One notification a day with the next 24 h at your location: low and high, rain and its probability, gust, official warning and HF.",
+  "Crear alerta": "Create alert", "Alerta creada": "Alert created", "1 mm o más": "1 mm or more", "Mín / máx": "Low / high", "¿Qué día salgo?": "Which day should I go?",
+  "¿Qué ves en esta foto?": "What do you see in this photo?", "Previsión corregida": "Corrected forecast", "media simple": "plain average", "Referencia": "Reference", "Conjuntos": "Ensembles",
+  "Los conjuntos se empezaron a verificar hace poco: aún no hay comparaciones suficientes.": "Ensembles started being verified recently: not enough comparisons yet.",
+  "Diagrama de fiabilidad": "Reliability diagram", "Puntuación de Brier": "Brier score", "climatología": "climatology", "llovió en el": "it rained in",
+  "Aporta información: acierta más que decir siempre la probabilidad media.": "Adds information: beats always forecasting the average probability.",
+  "Aporta algo de información frente a la probabilidad media.": "Adds some information over the average probability.",
+  "Aún no mejora a decir siempre la probabilidad media.": "Does not yet beat always forecasting the average probability.",
+  "Diagrama: cuando dice X %, ¿llueve X de cada 100 veces? Cuanto más cerca de la diagonal, mejor calibrado. El tamaño del punto indica cuántos casos hay.":
+    "Diagram: when it says X%, does it rain X times in 100? The closer to the diagonal, the better calibrated. Dot size shows how many cases there are.",
   "Mes": "Month", "Error a 24 h": "Error at 24 h", "Sesgo": "Bias", "±2 °C": "±2 °C", "Mes anterior": "Previous month", "Cómo se calcula": "How it's calculated",
   "Este mes acierta más, en conjunto:": "This month the most accurate overall is:", "Aún no hay datos suficientes este mes.": "Not enough data yet this month.",
   "Sin datos este mes.": "No data this month.", "(tuyo)": "(yours)", "Ninguno: solo se verifican los lugares principales.": "None: only the main places are verified.",
@@ -339,6 +383,10 @@ const DIR = { N: "N", NNE: "NNE", NE: "NE", ENE: "ENE", E: "E", ESE: "ESE", SE: 
 const D = "(N|NNE|NE|ENE|E|ESE|SE|SSE|S|SSO|SO|OSO|O|ONO|NO|NNO)";
 const THEME = { Sistema: "System", Claro: "Light", Oscuro: "Dark" };
 export const EN_PAT = [
+  [/^Parte del día a partir de las (\d\d):00(.*)$/, "Daily briefing from $1:00$2"],
+  [/^Quién acierta más en (.+)$/, "Most accurate in $1"], [/^\(temperatura a 24 h, últimos (\d+) días\)$/, "(temperature 24 h ahead, last $1 days)"],
+  [/^El menos acertado: (.+) \((.+)\)\.$/, "Least accurate: $1 ($2)."],
+  [/^Probabilidad de lluvia · (.+)$/, "Rain probability · $1"], [/^(\d+) escenarios de ECMWF, ICON y GEFS\.$/, "$1 ECMWF, ICON and GEFS scenarios."],
   [/^Tema: (Sistema|Claro|Oscuro) \(pulsa para cambiar\)$/, (_, a) => `Theme: ${THEME[a]} (press to change)`],
   [/^Tema: (Sistema|Claro|Oscuro)\. Pulsa para cambiar entre sistema, claro y oscuro$/, (_, a) => `Theme: ${THEME[a]}. Press to switch between system, light and dark`],
   [/^Tema: (Sistema|Claro|Oscuro)$/, (_, a) => `Theme: ${THEME[a]}`],

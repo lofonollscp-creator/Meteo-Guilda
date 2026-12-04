@@ -52,12 +52,16 @@ def spatial_outlier(o: WeatherObs, others: Iterable[WeatherObs],
     return abs(o.temp_c - statistics.median(temps)) > max_dev_c
 
 
-def quality_flags(obs: list[WeatherObs]) -> dict[str, str]:
-    """callsign -> 'ok' | 'range' | 'outlier'."""
+def quality_flags(obs: list[WeatherObs], excluir: dict[str, str] | None = None) -> dict[str, str]:
+    """callsign -> 'ok' | 'range' | 'outlier' | estado de su reputación ('congelada', 'al_sol', 'desviada'; ver reputacion.py).
+    `excluir`: balizas con mala reputación (no cuentan como vecinas ni salen como buenas)."""
     res = {}
-    valid = [o for o in obs if range_ok(o)]
+    excluir = excluir or {}
+    valid = [o for o in obs if range_ok(o) and o.callsign not in excluir]
     for o in obs:
-        if not range_ok(o):
+        if o.callsign in excluir:
+            res[o.callsign] = excluir[o.callsign]
+        elif not range_ok(o):
             res[o.callsign] = "range"
         elif spatial_outlier(o, valid):
             res[o.callsign] = "outlier"

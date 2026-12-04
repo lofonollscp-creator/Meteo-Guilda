@@ -133,6 +133,27 @@ export function renderCharts(host, items, defs, axis, onCursor) {
         const c = P(d.mean);
         el("path", { class: "area", d: `${smooth(c)}L${x(n - 1)},${y(y0)}L${x(0)},${y(y0)}Z`, style: `fill:${gradient(defsEl, "ink")}` }, svg);
         el("path", { class: "ln2", d: smooth(c) }, svg);
+      } else if (d.draw === "fan") {                               // abanico de escenarios: P10–P90, mediana y (opcional) la previsión de Guilda
+        const up = P(d.max), dn = P(d.min).reverse();
+        el("path", { class: "band fan", d: `${smooth(up)}L${dn[0][0]},${dn[0][1]}${smooth(dn).slice(1).replace(/^[^C]*/, "")}Z`, style: `fill:${gradient(defsEl, d.tone || "fan")}` }, svg);
+        el("path", { class: "fanedge", d: smooth(up) }, svg); el("path", { class: "fanedge", d: smooth(P(d.min)) }, svg);
+        el("path", { class: d.lineCls || "ln", d: smooth(P(d.mean)) }, svg);
+        if (d.alt) {
+          let seg = [];
+          const flush = () => { if (seg.length > 1) el("path", { class: "ln3", d: smooth(seg) }, svg); seg = []; };
+          items.forEach((_, i) => { const v = d.alt(i); if (v == null) flush(); else seg.push([x(i), y(v)]); });
+          flush();
+        }
+        if (!d.noPeaks) peaks(d.mean);
+      } else if (d.draw === "pbars") {                             // probabilidad (0–100 %) con su color y, dentro, la de un umbral mayor
+        const bw = Math.max(3, (iw / n) * 0.64);
+        items.forEach((_, i) => {
+          const v = d.mean(i); if (v == null || v <= 0) return;
+          el("rect", { class: "pbar", x: x(i) - bw / 2, width: bw, y: y(v), height: Math.max(2, y(0) - y(v)), rx: Math.min(3, bw / 2), style: `fill:${d.color(v, i)}` }, svg);
+          const v2 = d.inner?.(i);
+          if (v2 > 0) el("rect", { class: "pbar2", x: x(i) - bw / 2, width: bw, y: y(v2), height: Math.max(2, y(0) - y(v2)), rx: Math.min(3, bw / 2) }, svg);
+          if (d.labels && bw >= 14 && v >= 10) el("text", { class: "pbt", x: x(i), y: y(v) - 4, "text-anchor": "middle" }, svg).textContent = Math.round(v);
+        });
       } else if (d.draw === "line") {
         el("path", { class: "ln", d: smooth(P(d.mean)) }, svg);
         peaks(d.mean);

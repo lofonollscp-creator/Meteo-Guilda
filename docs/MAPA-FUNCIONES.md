@@ -30,6 +30,10 @@ Regla de la casa: **todo lo que se puede hacer en la web se puede hacer también
 | Planificador de salidas por tramos: monte, carretera o mar («Navegando»), con ruta guardada o puntos | `POST /api/salidas` | `plan_outing` |
 | **Mi ubicación** (botón «Usar mi ubicación», nombre del sitio) | `GET/PUT /api/me/settings` (campo `home`), `GET /api/reverse` | `get_my_location`, `set_my_location`, `reverse_geocode` |
 | Previsión (y aire) de mi ubicación | `/api/raw` + `/api/air` con `home` | `get_forecast_here` (OAuth) |
+| «Próximas 3 horas»: lluvia cada 15 min y estaciones que miden lluvia (ficha e inicio) | `GET /api/ahora` | `get_next_hours` |
+| «Escenarios» (conjuntos ECMWF·ICON·GEFS) y probabilidad de lluvia por día | `GET /api/ensemble` | `get_probabilities` |
+| Temperatura corregida localmente y peso de cada modelo («Contraste de modelos») | campo `postproceso` de `/api/forecast` y `/api/raw` | `get_forecast_data` |
+| Radar de lluvia y viento en el mapa (botones «Radar» y «Viento») | `GET /api/radar`, `/api/radar/{t}/{z}/{x}/{y}.png`, `/api/places` | — (solo web) |
 
 ## Radio
 | En la web | API | MCP |
@@ -38,7 +42,7 @@ Regla de la casa: **todo lo que se puede hacer en la web se puede hacer también
 | Cobertura estimada de un repetidor | `POST /api/repeaters/{id}/coverage` | `get_repeater(compute_coverage=true)` |
 | Resumen del catálogo | `GET /api/repeaters/stats` | `repeater_stats` |
 | Propagación tropo (VHF/UHF) | `GET /api/propagation` | `get_vhf_propagation` |
-| Propagación HF (Kp, flujo solar) | `GET /api/solar` | `get_hf_conditions` |
+| Propagación HF (Kp, flujo solar; Kp de 7 días y previsión de 3 en «Propagación») | `GET /api/solar` (campo `kp_serie`) | `get_hf_conditions` |
 | Satélites: lista y pasos | `GET /api/satellites`, `/api/satellites/passes` | `list_satellites`, `satellite_passes` |
 | APRS en vivo (Radio → APRS y clúster DX: estaciones en el mapa y lista) | `GET /api/aprs?bbox=` o `?lat=&lon=&km=` | `get_aprs_stations` |
 | Clúster DX (spots con filtros de banda y modo) | `GET /api/dxcluster?banda=&modo=&continente=&buscar=` | `get_dx_spots` |
@@ -52,7 +56,7 @@ Regla de la casa: **todo lo que se puede hacer en la web se puede hacer también
 | En la web | API | MCP |
 |---|---|---|
 | Lista de alertas, límites, últimas enviadas y catálogo de tipos | `GET /api/alertas` | `list_alerts` (OAuth) |
-| Nueva alerta: tropo VHF/UHF, HF (mejora o tormenta), pasos de satélite, tiempo u aviso oficial en el QTH o en una ruta guardada | `POST /api/alertas` | `create_alert` (OAuth) |
+| Nueva alerta: tropo VHF/UHF, HF (mejora o tormenta), pasos de satélite, tiempo u aviso oficial en el QTH o en una ruta guardada, o «Parte del día» (resumen diario de las próximas 24 h a la hora elegida) | `POST /api/alertas` | `create_alert` (OAuth) |
 | Pausar / reanudar / renombrar | `PATCH /api/alertas/{id}` | `update_alert` (OAuth) |
 | Borrar | `DELETE /api/alertas/{id}` | `delete_alert` (OAuth) |
 | «Comprobar» (¿saltaría ahora? sin mandar nada) | `GET /api/alertas/{id}/comprobar` | `check_alert` (OAuth) |
@@ -86,7 +90,7 @@ Regla de la casa: **todo lo que se puede hacer en la web se puede hacer también
 | Ajustes: IA interna sí/no, proveedor, modelo | `GET/PUT /api/me/settings` | `get_account_settings`, `set_ai_settings` (OAuth) |
 | Ver modelos de un proveedor | `GET /api/me/models?provider=` | `list_ai_models` (OAuth) |
 | Probar la conexión de IA | `POST /api/me/test` | `test_ai_connection` (OAuth) |
-| Asistente de chat (con el lugar abierto y Mi ubicación) | `POST /api/assistant` (y `/api/assistant/stream` en flujo) | `ask_assistant` (OAuth) |
+| Asistente de chat (con el lugar abierto y Mi ubicación; foto opcional con la pregunta, campo `imagen`) | `POST /api/assistant` (y `/api/assistant/stream` en flujo) | `ask_assistant` (OAuth) |
 | Estado del servicio | `GET /api/health` | `server_status` |
 
 ## Cómo responde el MCP a lo grande y a lo que borra

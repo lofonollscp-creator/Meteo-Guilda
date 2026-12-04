@@ -15,6 +15,8 @@ import httpx
 
 LIMITES = {"minuto": 600, "hora": 5000, "dia": 10000}
 VENTANAS = {"minuto": 60, "hora": 3600, "dia": 86400}
+MIEMBROS_ENSEMBLE = {"ecmwf_ifs025": 51, "ecmwf_aifs025": 51, "icon_seamless": 40, "gfs025": 31, "gfs_seamless": 31, "gem_global": 21,
+                     "ukmo_global_ensemble_20km": 18}
 
 
 def _margen() -> float:
@@ -32,7 +34,11 @@ def peso(url: str) -> float:
     puntos = max(1, len([x for x in uno("latitude").split(",") if x.strip()]))
     if "/elevation" in url:
         return max(1.0, puntos / 100)
-    modelos = max(1, len([x for x in uno("models").split(",") if x.strip()]))
+    nombres = [x.strip() for x in uno("models").split(",") if x.strip()]
+    if "ensemble-api." in url:          # conjuntos: Open-Meteo cuenta ≈ un décimo de consulta por miembro (ICON-EPS, 40 miembros = 4,0)
+        modelos = max(1.0, sum(MIEMBROS_ENSEMBLE.get(m, 50) for m in nombres) / 10)
+    else:
+        modelos = max(1, len(nombres))
     nvars = sum(len([x for x in uno(k).split(",") if x.strip()]) for k in ("hourly", "daily", "current", "minutely_15"))
     try:
         dias = int(uno("forecast_days") or 7) + int(uno("past_days") or 0)

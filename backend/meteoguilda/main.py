@@ -26,6 +26,11 @@ from . import ventanas as ventanas_mod
 from . import avisos as avisos_mod
 from . import meteocat
 from . import verif
+from . import postproceso
+from . import reputacion
+from . import ahora as ahora_mod
+from . import radar as radar_mod
+from . import ensemble as ensemble_mod
 from . import push, reglas, memoria, configuracion, uso_ia, estado as estado_mod
 from . import alertas, aprs_vivo, descargas, rutas_guardadas, qsl_servicios, salidas
 from . import mar as mar_mod
@@ -77,9 +82,16 @@ async def get_summary(http: httpx.AsyncClient, lat: float, lon: float, force: bo
         try:
             raw = await openmeteo.fetch(lat, lon, client=http)
             slug = verif.lugar_de(lat, lon)
-            summary = openmeteo.summarize(raw, pesos=await asyncio.to_thread(verif.pesos, slug) if slug else None)
-            if slug:                  # lugares principales: guarda lo previsto para verificarlo luego (ver verif.py)
+            # lugares verificados: temperatura de cada modelo corregida de su sesgo local y media ponderada por su acierto (postproceso.py);
+            # MG_PONDERAR=1 sin postproceso conserva la ponderación antigua
+            est = await asyncio.to_thread(postproceso.estado, slug) if slug else None
+            pesos = (est or {}).get("pesos") or (await asyncio.to_thread(verif.pesos, slug) if slug else None)
+            summary = openmeteo.summarize(postproceso.corregir(raw, est), pesos=pesos)
+            if est or slug:
+                summary["postproceso"] = postproceso.resumen(est) or postproceso.resumen_pausa(slug)
+            if slug:                  # lugares principales: guarda lo previsto (crudo) para verificarlo luego (ver verif.py)
                 await asyncio.to_thread(verif.registrar, raw, slug)
+                await asyncio.to_thread(ensemble_mod.registrar, slug, lat, lon)
         except httpx.HTTPError:
             if hit:   # la fuente limita o falla: mejor datos de hace unas horas que un error
                 log.warning("Open-Meteo no responde; se usan datos guardados de %s", k)
@@ -100,7 +112,7 @@ def _station_dict(d: float, o) -> dict:
 
 def _nearby_sync(lat: float, lon: float, radius_km: float, limit_n: int) -> list[dict]:
     near = store.nearby(lat, lon, radius_km)
-    flags = qc.quality_flags([o for _, o in near])
+    flags = qc.quality_flags([o for _, o in near], reputacion.malas())
     return [_station_dict(d, o) for d, o in near if flags[o.callsign] == "ok"][:limit_n]
 
 
@@ -176,6 +188,7 @@ async def pregen_loop(http: httpx.AsyncClient):
     while True:
         for p in PLACES:
             try:
+                await ensemble_mod.obtener(http, p.lat, p.lon, p.slug)        # caché de 3 h: se renueva una de cada tres vueltas
                 await build_forecast(http, p.lat, p.lon, force=True)
             except Exception as e:  # noqa: BLE001
                 log.warning("pregen %s: %s", p.slug, e)
@@ -185,8 +198,14 @@ async def pregen_loop(http: httpx.AsyncClient):
 
 
 async def verif_loop(http: httpx.AsyncClient):
-    """Cada 5 min: a las horas de registro consulta los lugares extra (una vez, con la cuota holgada); cada 30 min completa lo verificable."""
+    """Cada 5 min: a las horas de registro consulta los lugares extra (una vez, con la cuota holgada); cada 30 min completa lo verificable.
+    Al arrancar, vuelve a verificar con el método representativo lo que quede del antiguo (verif.reverificar)."""
     t = 0
+    try:
+        await asyncio.sleep(30)
+        await verif.reverificar(http)
+    except Exception as e:  # noqa: BLE001
+        log.warning("reverificación: %s", e)
     while True:
         try:
             await verif.registrar_extras(lambda la, lo: get_summary(http, la, lo, force=True), cuota_om.estado)
@@ -231,7 +250,8 @@ def fuentes_alertas(http: httpx.AsyncClient) -> alertas.Fuentes:
         return (await _sat_passes(http, lat, lon, horas, min_el, ",".join(map(str, norad))))[1]
     return alertas.Fuentes(resumen=lambda la, lo: get_summary(http, la, lo), mar=lambda la, lo: mar_mod.fetch(http, la, lo),
                            tropo=lambda la, lo: tropo_cacheada(http, la, lo), solar=lambda: radio.solar(http), pasos=pasos,
-                           avisos=lambda: avisos_mod.todos(http))
+                           avisos=lambda: avisos_mod.todos(http),
+                           ensemble=lambda la, lo: ensemble_mod.obtener(http, la, lo, verif.lugar_de(la, lo), cuota_om.estado))
 
 
 async def cuota_loop(cada: float = 120):
@@ -277,6 +297,7 @@ async def lifespan(app: FastAPI):
     if os.environ.get("MG_PREGEN") == "1":
         tasks.append(asyncio.create_task(pregen_loop(app.state.http)))
         tasks.append(asyncio.create_task(verif_loop(app.state.http)))
+        tasks.append(asyncio.create_task(reputacion.bucle(app.state.http)))
         tasks.append(asyncio.create_task(push.bucle(app.state.http, (lambda la, lo: get_summary(app.state.http, la, lo), lambda la, lo: mar_mod.fetch(app.state.http, la, lo)),
                                                     app.state.fuentes_alertas)))      # notificaciones push (un solo proceso: el que tiene MG_PREGEN)
     if os.environ.get("MG_REPEATERS_SYNC") == "1":
@@ -331,6 +352,8 @@ async def snapshot(http: httpx.AsyncClient, lat: float, lon: float) -> dict | No
                 "gust_kmh": round(max(x.get("wind_gusts_10m", {}).get("max", 0) for x in day) * 3.6),
                 "rain_24h_mm": round(sum(x.get("precipitation", {}).get("mean", 0) for x in day), 1),
                 "confidence": steps[0]["confidence"], "elevation_m": s["elevation_m"],
+                "wind_kmh": round(steps[0].get("wind_speed_10m", {}).get("mean", 0) * 3.6),
+                "wind_dir": steps[0].get("wind_direction_10m", {}).get("mean"),
                 "spark": [x.get("temperature_2m", {}).get("mean") for x in steps[:16]]}
     except Exception as e:  # noqa: BLE001
         log.warning("snapshot %s,%s: %s", lat, lon, e)
@@ -417,6 +440,49 @@ async def forecast(request: Request, place: str | None = None, lat: float | None
     return _en(request, {**out, "lugar": lugar})
 
 
+@app.get("/api/ahora")
+async def ahora_ep(request: Request, place: str | None = None, lat: float | None = Query(None, ge=-90, le=90),
+                   lon: float | None = Query(None, ge=-180, le=180)):
+    """Tiempo actual y lluvia cada 15 min en las próximas 3 h, con una frase por reglas y lo que miden las estaciones cercanas."""
+    la, lo, p = _point(place, lat, lon)
+    if (round(la, 2), round(lo, 2)) not in ahora_mod._cache:
+        limit(request, "point")
+    out = await ahora_mod.obtener(H(request), la, lo)
+    if out is None:
+        raise HTTPException(502, "Fuente de datos no disponible ahora")
+    return _en(request, out)
+
+
+@app.get("/api/radar")
+async def radar_lista(request: Request):
+    """Imágenes de radar disponibles (últimas 2 h, cada 10 min). Las teselas, en /api/radar/{t}/{z}/{x}/{y}.png."""
+    lst = await radar_mod.imagenes(H(request))
+    return {"frames": [f["t"] for f in lst["frames"]], "zoom_max": radar_mod.ZOOM_MAX,
+            "atribucion": "Radar: RainViewer (https://www.rainviewer.com)"}
+
+
+@app.get("/api/radar/{t}/{z}/{x}/{y}.png")
+async def radar_tesela(request: Request, t: int, z: int, x: int, y: int):
+    png, ok = await radar_mod.tesela(H(request), t, z, x, y)
+    return Response(png, media_type="image/png", headers={"Cache-Control": "private, max-age=3600" if ok else "no-store"})
+
+
+@app.get("/api/ensemble")
+async def ensemble_ep(request: Request, place: str | None = None, lat: float | None = Query(None, ge=-90, le=90),
+                      lon: float | None = Query(None, ge=-180, le=180)):
+    """Previsión probabilista (conjuntos ECMWF, ICON y GEFS, 122 miembros): percentiles de temperatura y racha y probabilidad de lluvia y
+    de rachas por tramos de 3 h y por día. En puntos que no son lugares principales solo con la cuota de Open-Meteo holgada."""
+    la, lo, p = _point(place, lat, lon)
+    slug = verif.lugar_de(la, lo)
+    if not slug and (round(la, 2), round(lo, 2)) not in ensemble_mod._cache:
+        limit(request, "point")
+    out = await ensemble_mod.obtener(H(request), la, lo, slug, cuota_om.estado)
+    if out is None:
+        return _en(request, {"disponible": False, "motivo": "Los conjuntos no están disponibles ahora (cuota de Open-Meteo o fuente caída); "
+                                                            "la previsión normal sigue funcionando."})
+    return _en(request, {"disponible": True, **out})
+
+
 @app.get("/api/avisos")
 async def avisos(request: Request, lat: float = Query(ge=-90, le=90), lon: float = Query(ge=-180, le=180)):
     """Avisos oficiales vigentes (AEMET/Meteoalerta) que afectan al punto, más los enlaces oficiales. Sin clave de AEMET solo salen los enlaces."""
@@ -428,7 +494,7 @@ async def avisos(request: Request, lat: float = Query(ge=-90, le=90), lon: float
 async def precision(request: Request, lat: float = Query(ge=-90, le=90), lon: float = Query(ge=-180, le=180), dias: int = Query(30, ge=7, le=90)):
     """Qué modelo ha acertado más la temperatura (a 24 h vista) en el lugar principal más cercano (≤ 60 km), según las estaciones oficiales."""
     limit(request, "point")
-    nota = "Error medio de la temperatura prevista a 24 h frente a la medida por estaciones oficiales (XEMA/METAR) a ≤ 25 km."
+    nota = "Error medio de la temperatura prevista a 24 h frente a la medida por estaciones oficiales de altitud parecida (AEMET, XEMA y METAR) a ≤ 25 km, llevada a la altitud del lugar."
     # un lugar extra verificado a ≤ 5 km (favorito de alguien) manda sobre el lugar principal, si ya tiene datos
     ext = sorted((sources.haversine(lat, lon, e["lat"], e["lon"]), k, e) for k, e in (await asyncio.to_thread(verif.extras)).items())
     if ext and ext[0][0] <= 5:
@@ -457,7 +523,7 @@ async def verif_mis_lugares(request: Request):
     """Tus lugares extra (favoritos o Mi ubicación) en los que se comprueba qué modelo acierta más; máximo 5."""
     sub = account.current(request)["sub"]
     return _en(request, {"lugares": await asyncio.to_thread(verif.mis_lugares, sub), "maximo": verif.MAX_EXTRA_PERSONA,
-                         "nota": "Se consulta cada lugar una vez cada 6 h (a las 00, 06, 12 y 18 UTC) y solo si Open-Meteo va holgado; hacen falta estaciones oficiales a ≤ 25 km."})
+                         "nota": "Se consulta cada lugar una vez cada 6 h (a las 00, 06, 12 y 18 UTC) y solo si Open-Meteo va holgado; hacen falta estaciones oficiales de altitud parecida a ≤ 40 km."})
 
 
 @app.put("/api/verificacion/mis-lugares")
@@ -641,6 +707,7 @@ class ChatReq(BaseModel):
     section: str | None = Field(None, max_length=20)
     home: account.HomeIn | None = None          # «Mi ubicación» (si no llega, se usa la guardada en los ajustes)
     idioma: Literal["es", "en"] | None = None   # idioma de la interfaz: en «en», el asistente responde en inglés
+    imagen: str | None = Field(None, max_length=2_700_000)   # foto (data URL JPEG/PNG/WebP) que acompaña a la ÚLTIMA pregunta; no se guarda
 
 
 @app.post("/api/assistant")
@@ -724,6 +791,17 @@ async def _asistente(request: Request, req: ChatReq, aviso=None) -> dict:
     msgs = [{"role": m.role, "content": m.content} for m in req.messages[-14:]]
     if msgs[0]["role"] != "user":
         msgs = msgs[1:] or msgs
+    if req.imagen:                     # foto con la última pregunta: solo con proveedores que ven imágenes y con su propio tope diario
+        if not ai.admite_imagenes(cfg):
+            raise HTTPException(422, "La IA que tienes configurada no puede ver fotos; elige Mistral (servidor o tu clave), OpenAI, Anthropic u OpenRouter con tu clave")
+        try:
+            ai.imagen_valida(req.imagen)
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from e
+        await asyncio.to_thread(uso_ia.comprobar_imagen, account.current(request)["sub"], cfg.api_key)
+        msgs[-1] = {"role": "user", "content": ai.con_imagen(cfg.provider, msgs[-1]["content"] or "¿Qué ves en esta foto?", req.imagen)}
+        system += ("\nLa persona adjunta una foto con su pregunta (cielo, nubes, montaña, mar, el panel de una emisora o un mapa). Descríbela con prudencia: "
+                   "di qué tipo de nubes o fenómeno parece y qué suele indicar, y contrástalo con los datos reales; no afirmes lo que no se ve con claridad.")
     free = cfg.provider == "server" and not cfg.model
     elegido: list[str] = []          # el modelo que respondió: se reutiliza en las vueltas siguientes
 
@@ -802,7 +880,7 @@ async def stations(south: float = -90, west: float = -180, north: float = 90, ea
         obs = await asyncio.to_thread(store.latest, max_age_min * 60, (south, west, north, east))
     except Exception:  # noqa: BLE001
         return []
-    flags = qc.quality_flags(obs)
+    flags = qc.quality_flags(obs, await asyncio.to_thread(reputacion.malas))
     return [{**asdict(o), "quality": flags[o.callsign]} for o in obs]
 
 
@@ -1262,6 +1340,13 @@ async def admin_estado(x_admin_token: str | None = Header(None)):
     """Salud de las fuentes y procesos de fondo (APRS, AEMET, Meteocat, verificación, push). Solo agregados."""
     _admin(x_admin_token)
     return await asyncio.to_thread(estado_mod.estado)
+
+
+@app.post("/api/admin/verificacion/reverificar")
+async def admin_reverificar(request: Request, dias: int = Query(30, ge=1, le=120), x_admin_token: str | None = Header(None)):
+    """Vuelve a verificar con el método representativo las comparaciones del método antiguo (normalmente lo hace sola al arrancar)."""
+    _admin(x_admin_token)
+    return await verif.reverificar(H(request), dias)
 
 
 @app.post("/api/admin/repeaters")

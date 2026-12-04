@@ -1,3 +1,4 @@
+import "./modo.js";
 import { $, $$, api, esc, LS } from "./util.js";
 import { icon, hydrate } from "./icons.js";
 import { getKey, setKey, syncing, pullSettings, createProfile, call } from "./sync.js";
@@ -144,6 +145,7 @@ function setupMap() {
     m.on("mouseleave", "st", () => (m.getCanvas().style.cursor = ""));
     m.on("moveend", loadStations);
     ctx.mapLoaded = true; ctx.markers.forEach(attach); mapResolve();
+    import("./radar.js").then((r) => r.addRadar(m)).catch(() => {});
     if (pendingView) { const f = pendingView; pendingView = null; f(); }
   });
   m.on("click", (e) => { if (e.originalEvent.__st || e.originalEvent.target.closest?.(".pin")) return; ctx.onMapClick?.(e.lngLat); });
