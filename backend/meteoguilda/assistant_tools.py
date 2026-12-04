@@ -59,7 +59,9 @@ CATALOGO: dict[str, tuple[str, str]] = {
     "activacion": ("Modo activación SOTA/POTA: para una cumbre o parque (referencia como EA3/BC-001 o ES-0140, o nombre/lugar) da el mejor tramo de 48 h "
                    "(HF, VHF, satélites y tiempo para la antena), temperatura en la cumbre, repetidores, reglas y material. Con buscar=sí, lista las cumbres "
                    "y parques cercanos.", "ref, lugar, programa (sota|pota|todos), buscar (sí/no)"),
-    "propagacion": ("Propagación VHF/UHF (conductos, esporádica E) en un lugar.", "lugar"),
+    "propagacion": ("Previsión de propagación troposférica VHF/UHF (gradiente de refractividad, 72 h) en un lugar.", "lugar"),
+    "vhf": ("VHF AHORA: esporádica E con spots reales de PSKReporter (últimos 15 min) en 6m, 4m o 2m (si se abre, hacia dónde y hasta dónde llegaría "
+            "desde su QTH, MUF estimada y si el 2 m puede abrirse) y tropo por direcciones (8 rumbos a 150 km, 24 h).", "lugar, banda (6m|4m|2m)"),
     "condiciones_hf": ("Índices solares y condiciones HF actuales.", ""),
     "repetidores": ("Repetidores de radioafición cercanos a un lugar.", "lugar, km, banda (2m|70cm…), modo (FM|DMR…)"),
     "satelites": ("Próximos pasos de satélites de radioafición.", "lugar, horas"),
@@ -90,8 +92,9 @@ CATALOGO: dict[str, tuple[str, str]] = {
     "crear_alerta": ("Propone crear una alerta (ella confirma con un botón): tiempo en un lugar (variable viento|racha|lluvia|oleaje|helada|calor|nieve|aviso y umbral "
                      "en km/h, mm, m, °C (helada: salta si la mínima baja hasta ese valor, p. ej. 0), cm de nieve o nivel 1-3) o condiciones de HF "
                      "(modo mejora|tormenta, kp para tormenta, o modo banda con banda 160m…10m y lugar: avisa cuando esa banda se abre allí) o buen mar "
-                     "(tipo mar con lugar costero y actividad baño|kayak|paddle|vela|surf|pesca: avisa cuando se abre una franja buena de día en 24 h).",
-                     "tipo (meteo|hf|mar), lugar, variable, umbral, modo, banda, kp, actividad"),
+                     "(tipo mar con lugar costero y actividad baño|kayak|paddle|vela|surf|pesca: avisa cuando se abre una franja buena de día en 24 h) "
+                     "o esporádica E (tipo es con lugar = su QTH y banda 6m|4m|2m: avisa cuando PSKReporter ve una nube de Es en el salto desde allí).",
+                     "tipo (meteo|hf|mar|es), lugar, variable, umbral, modo, banda, kp, actividad"),
     "conversaciones": ("Busca en las conversaciones anteriores que la persona guardó en su cuenta (título y fragmentos) para retomar lo que se habló "
                        "(«lo que hablamos de la ruta del sábado»). Solo si ella se refiere a algo hablado antes.", "consulta (palabras clave)"),
 }
@@ -599,6 +602,16 @@ async def ejecutar(env: Entorno, nombre: str, a: dict) -> dict:
                 out["lugar"] = p["name"]
                 al = {"tipo": "mar", "nombre": f"Buen mar para {mar_parte.ACTIVIDADES[act]['label'].lower()} en {p['name']}"[:80],
                       "params": {"lat": round(p["lat"], 4), "lon": round(p["lon"], 4), "nombre": p["name"][:80], "actividad": act}}
+            elif tipo == "es":
+                banda = str(a.get("banda") or "6m").replace(" ", "").lower()
+                if banda not in ("6m", "4m", "2m"):
+                    raise ErrorHerramienta("Banda no válida para esporádica E: 6m, 4m o 2m")
+                p = await resolver(env, a.get("lugar")) if a.get("lugar") else (env.casa or env.viendo)
+                if not p:
+                    raise ErrorHerramienta("Indica el lugar (su QTH): la Es se mira en el salto desde allí")
+                out["lugar"] = p["name"]
+                al = {"tipo": "es", "nombre": f"Es en {banda} desde {p['name']}"[:80],
+                      "params": {"lat": round(p["lat"], 4), "lon": round(p["lon"], 4), "nombre": p["name"][:80], "banda": banda}}
             elif tipo == "hf":
                 modo = "tormenta" if a.get("modo") == "tormenta" or a.get("kp") else "mejora"
                 prm: dict = {"modo": modo}
@@ -643,6 +656,22 @@ async def ejecutar(env: Entorno, nombre: str, a: dict) -> dict:
                 if not r.get("pendiente"):
                     r = {k: r.get(k) for k in ("frase", "hoy", "proximos", "ultimos_30", "mes", "anio", "racha_seca_dias", "normales_mes", "periodo", "nota")}
             return {**out, "ok": True, "resultado": {"lugar": p["name"], **r}}
+        if nombre == "vhf":
+            banda = str(a.get("banda") or "6m").replace(" ", "").lower()
+            if banda not in ("6m", "4m", "2m"):
+                raise ErrorHerramienta("Banda no válida: 6m, 4m o 2m")
+            es, tr = await asyncio.gather(_api(env, "GET", "/api/radio/es", params={**c, "banda": banda}),
+                                          _api(env, "GET", "/api/radio/tropo", params=c), return_exceptions=True)
+            r: dict = {"lugar": p["name"]}
+            if not isinstance(es, Exception):
+                r["esporadica_e"] = {k: es.get(k) for k in ("banda", "estado", "frase", "muf_estimada_mhz", "posible_2m", "cerca_de_ti", "spots_es", "nota")}
+                r["esporadica_e"]["nubes"] = [{k: n[k] for k in ("locator", "dist_km", "rumbo_texto", "alcanzable", "spots", "alcance")} for n in (es.get("nubes") or [])[:5]]
+            if not isinstance(tr, Exception):
+                r["tropo"] = {"frase": tr.get("frase"), "mejor": tr.get("mejor"),
+                              "por_rumbo": {d["rumbo_texto"]: (d.get("peor_24h") or {}).get("cat") for d in tr.get("direcciones") or []}}
+            if len(r) == 1:
+                raise ErrorHerramienta("Fuentes de VHF no disponibles ahora")
+            return {**out, "ok": True, "resultado": r}
         if nombre == "parte_mar":
             act = str(a.get("actividad") or "baño").strip().lower()
             r = await _api(env, "GET", "/api/mar/parte", params={**c, "actividad": act})
@@ -764,7 +793,7 @@ ETIQUETAS = {"buscar_lugar": "Búsqueda de lugar", "prevision": "Previsión de m
              "satelites": "Pasos de satélite", "astro": "Sol y luna", "portatil": "Operación portátil", "ventanas_radio": "Ventanas de radio",
              "locator": "Locator", "anotar_qso": "Anotar contacto", "probabilidades": "Probabilidades (conjuntos)",
              "proximas_horas": "Próximas 3 horas", "acierto_modelos": "Acierto de los modelos", "cluster_dx": "Clúster DX", "aprs_cerca": "APRS cercano",
-             "planificar_salida": "Planificador de salidas", "parte_salida": "Parte de salida", "reportar": "Enviar observación", "tiempo_evento": "El tiempo a esa hora", "mejor_momento": "Tu mejor momento", "parte_mar": "Parte de mar", "clima": "¿Es normal?", "activacion": "Activación SOTA/POTA", "diario_salidas": "Diario de salidas", "crear_alerta": "Crear alerta", "avisar_paso": "Aviso de paso", "recordar": "Recordar preferencia", "guardar_lugar": "Guardar lugar", "usar_como_mi_ubicacion": "Mi ubicación"}
+             "planificar_salida": "Planificador de salidas", "parte_salida": "Parte de salida", "reportar": "Enviar observación", "tiempo_evento": "El tiempo a esa hora", "mejor_momento": "Tu mejor momento", "parte_mar": "Parte de mar", "vhf": "VHF ahora", "clima": "¿Es normal?", "activacion": "Activación SOTA/POTA", "diario_salidas": "Diario de salidas", "crear_alerta": "Crear alerta", "avisar_paso": "Aviso de paso", "recordar": "Recordar preferencia", "guardar_lugar": "Guardar lugar", "usar_como_mi_ubicacion": "Mi ubicación"}
 
 
 def resumen_uso(res: list[dict]) -> list[dict]:

@@ -212,6 +212,27 @@ async def get_vhf_propagation(lat: float, lon: float) -> dict:
 
 
 @mcp.tool()
+async def sporadic_e(lat: float, lon: float, band: Literal["6m", "4m", "2m"] = "6m") -> dict:
+    """Esporádica E AHORA con spots reales de PSKReporter (últimos 15 min, caché compartida de 5 min): estado para ese QTH (cerrada, en la zona,
+    abierta), nubes (puntos medios de los saltos, con locator, distancia y rumbo desde el QTH, y hasta dónde se llegaría), recepciones cerca,
+    foEs y MUF estimadas para 2000 km y si el 2 m puede abrirse. Orientativo: solo se ve lo que alguien escucha en digital (FT8)."""
+    return await _call("GET", "/api/radio/es", params={"lat": lat, "lon": lon, "banda": band})
+
+
+@mcp.tool()
+async def tropo_directions(lat: float, lon: float) -> dict:
+    """Tropo por direcciones: gradiente de refractividad (normal, super-refracción, conducto) en el punto y a 150 km en 8 rumbos para 24 h,
+    con el mejor rumbo y su hora. Indicador orientativo de los modelos."""
+    return await _call("GET", "/api/radio/tropo", params={"lat": lat, "lon": lon})
+
+
+@mcp.tool()
+async def vhf_now(lat: float, lon: float) -> dict:
+    """Resumen VHF de un vistazo: esporádica E en 6 m (y si el 2 m puede abrirse) y tropo por direcciones, con una frase."""
+    return await _call("GET", "/api/radio/vhf", params={"lat": lat, "lon": lon})
+
+
+@mcp.tool()
 async def get_hf_conditions() -> dict:
     """Condiciones solar-geomagnéticas actuales para HF: índice Kp, flujo solar (SFI) y lectura simplificada."""
     return await _call("GET", "/api/solar")
@@ -591,7 +612,7 @@ async def list_alerts(ctx: Context) -> dict:
 
 
 @mcp.tool()
-async def create_alert(ctx: Context, tipo: Literal["tropo", "hf", "satelite", "meteo", "ruta", "parte", "actividad", "mar"], params: dict,
+async def create_alert(ctx: Context, tipo: Literal["tropo", "hf", "satelite", "meteo", "ruta", "parte", "actividad", "mar", "es"], params: dict,
                        nombre: str | None = None) -> dict:
     """Crea una alerta que te llega como notificación push a tus dispositivos (actívalas antes en la web, Ajustes → Avisos). `params` según `tipo`:
     tropo {lat, lon, nombre?, nivel: "super-refracción"|"conducto"} ·
@@ -599,7 +620,8 @@ async def create_alert(ctx: Context, tipo: Literal["tropo", "hf", "satelite", "m
     satelite {norad: [ids, máx. 5], lat, lon, nombre?, min_el, antelacion_min} ·
     meteo {lat, lon, nombre?, variable: viento|racha|lluvia|oleaje|helada|calor|nieve|aviso, umbral (km/h, mm, m; helada: °C, salta si la mínima BAJA hasta él;
     calor °C; nieve cm en 24 h; aviso: nivel 1-3)} · ruta {ruta_id (de list_saved_routes), variable, umbral} · parte {lat, lon, nombre?, hora (0-23)} ·
-    actividad {actividad_id (de my_activities, con lugar)} · mar {lat, lon, nombre?, actividad: baño|kayak|paddle|vela|surf|pesca, orientacion_mar?}.
+    actividad {actividad_id (de my_activities, con lugar)} · mar {lat, lon, nombre?, actividad: baño|kayak|paddle|vela|surf|pesca, orientacion_mar?} ·
+    es {lat, lon, nombre?, banda: "6m"|"4m"|"2m"} (esporádica E en el salto desde ese QTH, con spots de PSKReporter; como mucho cada 3 h).
     Cada alerta avisa como mucho una vez al día (los satélites, una por paso). Requiere OAuth."""
     return await _as(_need_who(ctx), "POST", "/api/alertas", json={"tipo": tipo, "params": params, "nombre": nombre})
 

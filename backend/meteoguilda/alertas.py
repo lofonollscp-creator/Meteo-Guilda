@@ -56,6 +56,7 @@ TIPOS = {
     "parte": "Parte del día",
     "actividad": "Buen momento para una actividad",
     "mar": "Buen mar para una actividad",
+    "es": "Esporádica E abierta para ti (VHF)",
 }
 
 
@@ -113,12 +114,16 @@ class MarP(_Lugar):
     orientacion_mar: float | None = Field(None, ge=0, lt=360)       # hacia dónde queda el mar (la app la recibe del parte); sin ella, no se mira el terral
 
 
-MODELOS = {"tropo": TropoP, "hf": HfP, "satelite": SateliteP, "meteo": MeteoP, "ruta": RutaP, "parte": ParteP, "actividad": ActividadP, "mar": MarP}
+class EsP(_Lugar):
+    banda: Literal["6m", "4m", "2m"] = "6m"              # avisa cuando hay una nube de Es en el salto desde tu QTH (spots reales de PSKReporter)
+
+
+MODELOS = {"tropo": TropoP, "hf": HfP, "satelite": SateliteP, "meteo": MeteoP, "ruta": RutaP, "parte": ParteP, "actividad": ActividadP, "mar": MarP, "es": EsP}
 VENTANA_ACTIVIDAD_H = 36
 
 
 class AlertaIn(BaseModel):
-    tipo: Literal["tropo", "hf", "satelite", "meteo", "ruta", "parte", "actividad", "mar"]
+    tipo: Literal["tropo", "hf", "satelite", "meteo", "ruta", "parte", "actividad", "mar", "es"]
     nombre: str | None = Field(None, max_length=80)
     params: dict = Field(default_factory=dict)
 
@@ -219,6 +224,7 @@ class Fuentes:
     pasos: Callable[[float, float, list[int], float, float], Awaitable[list[dict]]]
     avisos: Callable[[], Awaitable[list[dict] | None]]
     ensemble: Callable[[float, float], Awaitable[dict | None]] | None = None
+    es: Callable[[str], Awaitable[dict]] | None = None          # recepciones de PSKReporter por banda (es_vhf.spots, compartidas)
 
 
 class _Memo:
@@ -331,6 +337,26 @@ async def evaluar(a: dict, memo: _Memo, p: dict, ahora: datetime, sub: str | Non
         return [{"clave": f"tropo:{aid}:{dia}", "titulo": f"Apertura tropo VHF/UHF prevista{lugar}", "valor": mejor["gradient"],
                  "cuerpo": f"{mejor['cat'].capitalize()} hacia las {mejor['time'][11:16]} (gradiente {mejor['gradient']} N/km). Indicador orientativo de los modelos.",
                  "url": "/#/radio", "cuando": ahora}]
+    if t == "es":
+        if memo.f.es is None:
+            return []
+        from . import es_vhf
+        banda = q["banda"]
+        c = await memo.get("es", banda)
+        otras = None
+        if banda != "2m":
+            try:
+                otras = {"2m": (await memo.get("es", "2m"))["lista"]}
+            except RuntimeError:
+                otras = None
+        r = es_vhf.analizar(c["lista"], banda, q["lat"], q["lon"], ahora.timestamp(), otras)
+        if r["estado"] != "abierta":
+            return []
+        n = next((x for x in r["nubes"] if x["alcanzable"]), None)
+        hacia = f" hacia el {n['rumbo_texto']}" if n else ""
+        franja = ahora.astimezone(_zona(p)).hour // 3                # como mucho un aviso cada 3 h por alerta
+        return [{"clave": f"es:{aid}:{dia}:{franja}", "titulo": f"Se abre {banda} por esporádica E{hacia}{lugar}", "cuerpo": r["frase"],
+                 "url": "/#/radio", "cuando": ahora, "valor": r["spots_es"]}]
     if t == "hf":
         s = await memo.get("solar")
         kp, sfi = s.get("kp"), s.get("sfi")
@@ -550,6 +576,7 @@ def catalogo() -> dict:
                            "parte": "lat, lon, nombre?, hora (0-23, hora local a partir de la que se manda; una vez al día)",
                            "mar": "lat, lon, nombre?, actividad (baño | kayak | paddle | vela | surf | pesca), orientacion_mar? (grados hacia el mar): "
                                   "avisa una vez por franja buena de día que empiece en las próximas 24 h",
+                           "es": "lat, lon, nombre?, banda (6m | 4m | 2m): avisa (como mucho cada 3 h) cuando PSKReporter ve esporádica E en el salto desde tu QTH",
                            "actividad": "actividad_id (de /api/actividades, con lugar guardado): avisa una vez por franja buena que empiece en las próximas 36 h"}}
 
 
