@@ -20,6 +20,8 @@ EXACTO: dict[str, str] = {
     "Plantilla desconocida. Opciones: ": "Unknown template. Options: ",
     "Actividad de mar no válida. Opciones: ": "Invalid sea activity. Options: ",
     "Fecha no válida: AAAA-MM-DD o MM-DD": "Invalid date: YYYY-MM-DD or MM-DD",
+    "Banda no válida para esporádica E. Opciones: 6m, 4m, 2m": "Invalid band for sporadic E. Options: 6m, 4m, 2m",
+    "Fuentes de VHF no disponibles": "VHF sources unavailable",
     "La foto debe ser JPEG": "The photo must be a JPEG",
     "La foto JPEG está dañada": "The JPEG photo is damaged",
     "Esa foto no existe o ya no se muestra": "That photo does not exist or is no longer shown",
