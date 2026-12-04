@@ -19,6 +19,7 @@ EXACTO: dict[str, str] = {
     "No existe esa actividad": "That activity does not exist",
     "Plantilla desconocida. Opciones: ": "Unknown template. Options: ",
     "Actividad de mar no válida. Opciones: ": "Invalid sea activity. Options: ",
+    "Fecha no válida: AAAA-MM-DD o MM-DD": "Invalid date: YYYY-MM-DD or MM-DD",
     "La foto debe ser JPEG": "The photo must be a JPEG",
     "La foto JPEG está dañada": "The JPEG photo is damaged",
     "Esa foto no existe o ya no se muestra": "That photo does not exist or is no longer shown",

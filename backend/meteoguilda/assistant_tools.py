@@ -50,6 +50,9 @@ CATALOGO: dict[str, tuple[str, str]] = {
     "parte_mar": ("Parte de mar y playa para una actividad (baño, kayak, paddle, vela, surf, pesca) en 48 h: si está bien, con precaución o "
                   "desaconsejado y por qué (olas, viento, rachas, TERRAL que aleja de la orilla, tormenta, agua fría), bandera orientativa de baño, "
                   "temperatura del agua, mareas y mejores franjas de día. Recuerda que manda la bandera del socorrista.", "lugar, actividad"),
+    "clima": ("¿Es normal este tiempo? Compara con el clima 1991-2020 del lugar: hoy y próximos días frente a lo normal (y récords), cómo va el mes "
+              "y los últimos 30 días (temperatura y % de lluvia normal), días seguidos sin llover y lluvia del año. Con fecha (AAAA-MM-DD o MM-DD), "
+              "las normales y récords de ese día del calendario.", "lugar, fecha (opcional)"),
     "reportar": ("Propone enviar una observación de lo que la persona ve AHORA donde está (ella confirma con un botón): tipo despejado|nubes|llovizna|lluvia|"
                  "chubasco|nieve|aguanieve|granizo|niebla|tormenta|viento|helada|calima, intensidad 1-3 y texto corto. Solo si dice lo que está viendo.",
                  "tipo, intensidad, texto, lugar (por defecto aquí)"),
@@ -632,6 +635,14 @@ async def ejecutar(env: Entorno, nombre: str, a: dict) -> dict:
         out["lugar"] = p["name"]
         c = {"lat": p["lat"], "lon": p["lon"]}
         out["lugar_ref"] = _lug(env, p)
+        if nombre == "clima":
+            if a.get("fecha"):
+                r = await _api(env, "GET", "/api/clima/dia", params={**c, "fecha": str(a["fecha"]).strip()[:10]})
+            else:
+                r = await _api(env, "GET", "/api/clima/anomalia", params=c)
+                if not r.get("pendiente"):
+                    r = {k: r.get(k) for k in ("frase", "hoy", "proximos", "ultimos_30", "mes", "anio", "racha_seca_dias", "normales_mes", "periodo", "nota")}
+            return {**out, "ok": True, "resultado": {"lugar": p["name"], **r}}
         if nombre == "parte_mar":
             act = str(a.get("actividad") or "baño").strip().lower()
             r = await _api(env, "GET", "/api/mar/parte", params={**c, "actividad": act})
@@ -753,7 +764,7 @@ ETIQUETAS = {"buscar_lugar": "Búsqueda de lugar", "prevision": "Previsión de m
              "satelites": "Pasos de satélite", "astro": "Sol y luna", "portatil": "Operación portátil", "ventanas_radio": "Ventanas de radio",
              "locator": "Locator", "anotar_qso": "Anotar contacto", "probabilidades": "Probabilidades (conjuntos)",
              "proximas_horas": "Próximas 3 horas", "acierto_modelos": "Acierto de los modelos", "cluster_dx": "Clúster DX", "aprs_cerca": "APRS cercano",
-             "planificar_salida": "Planificador de salidas", "parte_salida": "Parte de salida", "reportar": "Enviar observación", "tiempo_evento": "El tiempo a esa hora", "mejor_momento": "Tu mejor momento", "parte_mar": "Parte de mar", "activacion": "Activación SOTA/POTA", "diario_salidas": "Diario de salidas", "crear_alerta": "Crear alerta", "avisar_paso": "Aviso de paso", "recordar": "Recordar preferencia", "guardar_lugar": "Guardar lugar", "usar_como_mi_ubicacion": "Mi ubicación"}
+             "planificar_salida": "Planificador de salidas", "parte_salida": "Parte de salida", "reportar": "Enviar observación", "tiempo_evento": "El tiempo a esa hora", "mejor_momento": "Tu mejor momento", "parte_mar": "Parte de mar", "clima": "¿Es normal?", "activacion": "Activación SOTA/POTA", "diario_salidas": "Diario de salidas", "crear_alerta": "Crear alerta", "avisar_paso": "Aviso de paso", "recordar": "Recordar preferencia", "guardar_lugar": "Guardar lugar", "usar_como_mi_ubicacion": "Mi ubicación"}
 
 
 def resumen_uso(res: list[dict]) -> list[dict]:
