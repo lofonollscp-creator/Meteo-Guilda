@@ -37,7 +37,7 @@ mcp = MCPServer(
         "Los niveles de riesgo de plan_route son 0 favorable, 1 precaución, 2 desaconsejable. Radio Guilda añade repetidores "
         "(BrandMeister y listados abiertos), propagación, satélites, ventanas para operar en portátil y un cuaderno de contactos "
         "(QSO/QSL) que requiere la clave del cuaderno (parámetro key o variable MG_LOGBOOK_KEY). Además: get_air_quality (aire, UV, polen), plan_activity "
-        "(mejores ventanas para senderismo, ciclismo, dron, colada, estrellas o playa) y, con el inicio de sesión (OAuth), herramientas de la cuenta de la persona: "
+        "(mejores ventanas para senderismo, ciclismo, dron, colada, estrellas o playa), my_activities / best_windows (actividades con los límites de la persona) y, con el inicio de sesión (OAuth), herramientas de la cuenta de la persona: "
         "get_my_location / get_forecast_here («mi ubicación»), ajustes de IA y ask_assistant (consume tokens de su proveedor)."),
 )
 _client: httpx.AsyncClient | None = None
@@ -741,6 +741,59 @@ async def forecast_at_many(moments: list[dict]) -> dict:
     """Lo mismo que forecast_at para hasta 20 momentos a la vez: [{"lat", "lon", "hora" (ISO), "id"?}] (como mucho 8 lugares distintos).
     Útil para repasar las citas de una agenda: manda solo lugar y hora, nunca títulos ni asistentes."""
     return await _call("POST", "/api/prevision/momento", json={"momentos": moments})
+
+
+@mcp.tool()
+async def my_activities(ctx: Context) -> dict:
+    """Tus actividades con TUS límites (temperatura, viento, rachas, lluvia, % de modelos con lluvia, nubes, humedad, tormenta), franja horaria,
+    días, duración mínima, lugar y si te avisa; más las plantillas para crear otras. Requiere OAuth."""
+    return await _as(_need_who(ctx), "GET", "/api/actividades")
+
+
+@mcp.tool()
+async def save_activity(ctx: Context, name: str, limits: dict | None = None, template: str | None = None, from_hour: int | None = None,
+                        to_hour: int | None = None, days: list[int] | None = None, min_hours: int | None = None, lat: float | None = None,
+                        lon: float | None = None, place_name: str | None = None, notify: bool | None = None, activity_id: int | None = None) -> dict:
+    """Crea (o, con `activity_id`, cambia) una actividad tuya. `limits`: {temp_min, temp_max, viento_max (km/h), racha_max (km/h), lluvia_max (mm/3 h),
+    prob_lluvia_max (%), nubes_max (%), humedad_max (%), sin_tormenta (bool)}; o `template` (senderismo, ciclismo, dron, colada, estrellas, playa)
+    para copiar sus límites. Franja en hora local (from_hour–to_hour), `days` 0 = lunes … 6 = domingo. `notify` (necesita lugar) avisa cuando se abre
+    una franja buena en las próximas 36 h. Requiere OAuth."""
+    who = _need_who(ctx)
+    lugar = {"lat": lat, "lon": lon, "nombre": place_name} if lat is not None and lon is not None else None
+    if activity_id is not None:
+        body = {k: v for k, v in {"nombre": name, "limites": limits, "desde": from_hour, "hasta": to_hour, "dias": days, "duracion_h": min_hours,
+                                  "lugar": lugar, "avisar": notify}.items() if v is not None}
+        return await _as(who, "PATCH", f"/api/actividades/{activity_id}", json=body)
+    body = {"nombre": name, "limites": limits, "base": template, "dias": days if days is not None else list(range(7)), "duracion_h": min_hours or 2,
+            "lugar": lugar, "avisar": bool(notify)}
+    body |= {k: v for k, v in (("desde", from_hour), ("hasta", to_hour)) if v is not None}      # sin ellas, la franja de la plantilla (o 8–20)
+    return await _as(who, "POST", "/api/actividades", json=body)
+
+
+@mcp.tool()
+async def delete_activity(ctx: Context, activity_id: int) -> dict:
+    """Borra una de tus actividades (y su aviso). Requiere OAuth."""
+    return await _as(_need_who(ctx), "DELETE", f"/api/actividades/{activity_id}")
+
+
+@mcp.tool()
+async def best_windows(ctx: Context, activity_id: int | None = None, lat: float | None = None, lon: float | None = None) -> dict:
+    """Franjas de los próximos 5 días en que se cumplen TODOS tus límites. Con `activity_id`, las mejores de esa actividad (en su lugar o en lat/lon,
+    con lo que falla si no hay ninguna); sin él, la próxima franja buena de cada una de tus actividades por orden de llegada. Requiere OAuth."""
+    who = _need_who(ctx)
+    params = {k: v for k, v in {"lat": lat, "lon": lon}.items() if v is not None}
+    if activity_id is not None:
+        return await _as(who, "GET", f"/api/actividades/{activity_id}/ventanas", params=params)
+    return await _as(who, "GET", "/api/actividades/mejor", params=params)
+
+
+@mcp.tool()
+async def try_activity_limits(lat: float, lon: float, limits: dict | None = None, template: str | None = None, from_hour: int = 8, to_hour: int = 20,
+                              days: list[int] | None = None, min_hours: int = 2) -> dict:
+    """Como best_windows pero con límites sin guardar (no hace falta cuenta): franjas de 5 días en ese lugar que cumplen `limits` o los de `template`."""
+    act = {"nombre": "Prueba", "limites": limits, "base": template, "desde": from_hour, "hasta": to_hour, "dias": days if days is not None else list(range(7)),
+           "duracion_h": min_hours}
+    return await _call("POST", "/api/actividades/probar", json={"actividad": act, "lat": lat, "lon": lon})
 
 
 @mcp.tool()

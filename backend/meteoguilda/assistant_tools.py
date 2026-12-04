@@ -42,6 +42,11 @@ CATALOGO: dict[str, tuple[str, str]] = {
     "tiempo_evento": ("El tiempo en un lugar a una hora concreta de los próximos 5 días, con consejos (paraguas, abrigo) y avisos: para una cita, cena, "
                       "partido o viaje («¿necesito paraguas para la cena del jueves a las 21?»). Calcula tú la fecha y hora en ISO a partir de la fecha de hoy.",
                       "lugar, hora (ISO 8601, p. ej. 2026-12-10T21:00)"),
+    "mejor_momento": ("¿Cuándo hago X? Franjas de los próximos 5 días en que se cumplen TODOS los límites de una actividad: las suyas guardadas (con sus "
+                      "límites, franja y días) o una plantilla (senderismo, ciclismo, dron, colada, estrellas, playa) o límites que diga ahora. Sin actividad, "
+                      "la próxima franja buena de cada una de las suyas. Con accion=guardar, guarda la actividad en su cuenta (y avisar=sí la avisa cuando se abra una franja).",
+                      "actividad, lugar, accion (consultar|guardar), temp_min, temp_max, viento_max, racha_max (km/h), lluvia_max (mm/3 h), "
+                      "prob_lluvia_max (%), desde, hasta (horas), dias (lista 0=lunes…6=domingo), duracion_h, avisar"),
     "reportar": ("Propone enviar una observación de lo que la persona ve AHORA donde está (ella confirma con un botón): tipo despejado|nubes|llovizna|lluvia|"
                  "chubasco|nieve|aguanieve|granizo|niebla|tormenta|viento|helada|calima, intensidad 1-3 y texto corto. Solo si dice lo que está viendo.",
                  "tipo, intensidad, texto, lugar (por defecto aquí)"),
@@ -285,6 +290,78 @@ def tarjeta_satelites(p: dict, r: dict) -> dict | None:
     return {"tipo": "satelites", "lugar": p["name"], "pasos": ps} if ps else None
 
 
+_LIMITES = ("temp_min", "temp_max", "viento_max", "racha_max", "lluvia_max", "prob_lluvia_max", "nubes_max", "humedad_max")
+
+
+def _num(x: Any) -> float | None:
+    try:
+        return float(str(x).replace(",", ".")) if x not in (None, "") else None
+    except ValueError:
+        return None
+
+
+def _actividad_de_args(a: dict, nombre: str) -> dict:
+    """Actividad (como ActividadIn) a partir de lo que dice la persona: una plantilla y/o límites sueltos."""
+    from . import activities, mis_actividades
+    clave = next((k for k, v in activities.ACTIVITIES.items() if nombre and (nombre in k or nombre in v["label"].lower() or k in nombre)), None)
+    lim = mis_actividades.limites_de_plantilla(clave) if clave else {}
+    lim.update({k: _num(a[k]) for k in _LIMITES if _num(a.get(k)) is not None})
+    act: dict[str, Any] = {"nombre": (str(a.get("actividad") or "").strip() or (activities.ACTIVITIES[clave]["label"] if clave else "Actividad"))[:40],
+                           "base": clave, "limites": lim or None, "duracion_h": int(_num(a.get("duracion_h")) or 2)}
+    if clave:
+        d, h = activities.ACTIVITIES[clave]["horas"]
+        act["desde"], act["hasta"] = d, h or 24
+    for k in ("desde", "hasta"):
+        if _num(a.get(k)) is not None:
+            act[k] = int(_num(a[k]))
+    if isinstance(a.get("dias"), list):
+        act["dias"] = [int(x) for x in a["dias"] if _num(x) is not None]
+    if not act["limites"]:
+        raise ErrorHerramienta("Dime la actividad (senderismo, ciclismo, dron, colada, estrellas, playa o una tuya guardada) o algún límite (temperatura, viento, rachas, lluvia)")
+    return act
+
+
+async def _mejor_momento(env: Entorno, a: dict, out: dict) -> dict:
+    nombre = str(a.get("actividad") or "").strip().lower()
+    accion = str(a.get("accion") or "consultar").strip().lower()
+    p = await resolver(env, a.get("lugar")) if a.get("lugar") else None
+    if p:
+        out["lugar"] = p["name"]
+        _lug(env, p)
+    mias = (await _api(env, "GET", "/api/actividades", cuenta=True))["actividades"] if env.sub else []
+    if accion == "guardar":
+        if not env.sub:
+            raise ErrorHerramienta("Guardar actividades es de tu cuenta: inicia sesión en Guilda")
+        act = _actividad_de_args(a, nombre)
+        sitio = p or env.casa
+        if sitio:
+            act["lugar"] = {"lat": sitio["lat"], "lon": sitio["lon"], "nombre": sitio.get("name")}
+        act["avisar"] = str(a.get("avisar") or "").lower() in ("true", "sí", "si", "1", "yes") and bool(sitio)
+        r = await _api(env, "POST", "/api/actividades", cuenta=True, json=act)
+        v = await _api(env, "GET", f"/api/actividades/{r['id']}/ventanas", cuenta=True)
+        return {**out, "ok": True, "resultado": {"guardada": r, "frase": v["frase"], "ventanas": v["ventanas"][:3], "casi": v["casi"]}}
+    sitio = p or env.casa or env.viendo
+    coords = {"lat": sitio["lat"], "lon": sitio["lon"]} if sitio else {}
+    if not nombre and not any(a.get(k) not in (None, "") for k in _LIMITES):
+        if not mias:
+            raise ErrorHerramienta("No tienes actividades guardadas: dime cuál (senderismo, ciclismo, dron, colada, estrellas, playa) o tus límites")
+        r = await _api(env, "GET", "/api/actividades/mejor", cuenta=True, params=coords)
+        return {**out, "ok": True, "resultado": {"actividades": [{k: x.get(k) for k in ("nombre", "lugar", "frase", "proxima", "casi") if x.get(k) is not None}
+                                                                for x in r["actividades"]]}}
+    mia = next((m for m in mias if nombre and (nombre == m["nombre"].lower() or nombre in m["nombre"].lower())), None)
+    if mia and not any(a.get(k) not in (None, "") for k in _LIMITES):
+        params = coords if (p or not mia.get("lugar")) else {}
+        if not params and not mia.get("lugar"):
+            raise ErrorHerramienta("Dime el lugar")
+        r = await _api(env, "GET", f"/api/actividades/{mia['id']}/ventanas", cuenta=True, params=params)
+        return {**out, "ok": True, "resultado": {k: r[k] for k in ("actividad", "lugar", "frase", "ventanas", "casi", "ahora", "criterio")}}
+    if not sitio:
+        raise ErrorHerramienta("Dime el lugar")
+    act = _actividad_de_args(a, nombre)
+    r = await _api(env, "POST", "/api/actividades/probar", json={"actividad": act, **coords})
+    return {**out, "ok": True, "resultado": {k: r[k] for k in ("actividad", "frase", "ventanas", "casi", "criterio")}}
+
+
 async def ejecutar(env: Entorno, nombre: str, a: dict) -> dict:
     """Ejecuta una herramienta; devuelve {nombre, lugar?, ok, resultado|error}."""
     out: dict = {"nombre": nombre}
@@ -419,6 +496,8 @@ async def ejecutar(env: Entorno, nombre: str, a: dict) -> dict:
                 r = await _api(env, "PATCH", f"/api/diario/{f['id']}", cuenta=True, json=cambios)
                 return {**out, "ok": True, "resultado": {k: r.get(k) for k in ("id", "nombre", "valoracion", "vuelta", "notas")}}
             raise ErrorHerramienta("Acción no válida: lista, apuntar, repasar, valorar o limites")
+        if nombre == "mejor_momento":
+            return await _mejor_momento(env, a, out)
         if nombre == "tiempo_evento":
             p = await resolver(env, a.get("lugar"))
             hora = str(a.get("hora") or a.get("cuando") or "").strip()
@@ -649,7 +728,7 @@ ETIQUETAS = {"buscar_lugar": "Búsqueda de lugar", "prevision": "Previsión de m
              "satelites": "Pasos de satélite", "astro": "Sol y luna", "portatil": "Operación portátil", "ventanas_radio": "Ventanas de radio",
              "locator": "Locator", "anotar_qso": "Anotar contacto", "probabilidades": "Probabilidades (conjuntos)",
              "proximas_horas": "Próximas 3 horas", "acierto_modelos": "Acierto de los modelos", "cluster_dx": "Clúster DX", "aprs_cerca": "APRS cercano",
-             "planificar_salida": "Planificador de salidas", "parte_salida": "Parte de salida", "reportar": "Enviar observación", "tiempo_evento": "El tiempo a esa hora", "activacion": "Activación SOTA/POTA", "diario_salidas": "Diario de salidas", "crear_alerta": "Crear alerta", "avisar_paso": "Aviso de paso", "recordar": "Recordar preferencia", "guardar_lugar": "Guardar lugar", "usar_como_mi_ubicacion": "Mi ubicación"}
+             "planificar_salida": "Planificador de salidas", "parte_salida": "Parte de salida", "reportar": "Enviar observación", "tiempo_evento": "El tiempo a esa hora", "mejor_momento": "Tu mejor momento", "activacion": "Activación SOTA/POTA", "diario_salidas": "Diario de salidas", "crear_alerta": "Crear alerta", "avisar_paso": "Aviso de paso", "recordar": "Recordar preferencia", "guardar_lugar": "Guardar lugar", "usar_como_mi_ubicacion": "Mi ubicación"}
 
 
 def resumen_uso(res: list[dict]) -> list[dict]:
