@@ -10,6 +10,14 @@ from typing import Callable
 
 EXACTO: dict[str, str] = {
     "Como mucho 8 lugares distintos por consulta": "At most 8 different places per request",
+    "Indica algún límite (temperatura, viento, rachas, lluvia…) o parte de una plantilla": "Set at least one limit (temperature, wind, gusts, rain…) or start from a template",
+    "La franja horaria no puede empezar y acabar a la misma hora": "The time slot cannot start and end at the same hour",
+    "Elige al menos un día de la semana (0 = lunes … 6 = domingo)": "Choose at least one day of the week (0 = Monday … 6 = Sunday)",
+    "La temperatura mínima tiene que ser menor que la máxima": "The minimum temperature must be lower than the maximum",
+    "Para avisarte, la actividad necesita su lugar": "To notify you, the activity needs its place",
+    "Indica el lugar (lat y lon) o guárdalo en la actividad": "Give the place (lat and lon) or save it in the activity",
+    "No existe esa actividad": "That activity does not exist",
+    "Plantilla desconocida. Opciones: ": "Unknown template. Options: ",
     "La foto debe ser JPEG": "The photo must be a JPEG",
     "La foto JPEG está dañada": "The JPEG photo is damaged",
     "Esa foto no existe o ya no se muestra": "That photo does not exist or is no longer shown",
@@ -170,6 +178,8 @@ PATRONES: list[tuple[re.Pattern, Callable[[re.Match], str]]] = [
      lambda m: f"You have reached the limit of {m[1]} requests a day with the server AI. Come back tomorrow or add your own AI key in Settings."),
     (re.compile(r"^Has llegado al límite de (\d+) fotos al día con la IA del servidor\. Vuelve mañana o añade tu propia clave de IA en Ajustes\.$"),
      lambda m: f"You have reached the limit of {m[1]} photos a day with the server AI. Come back tomorrow or add your own AI key in Settings."),
+    (re.compile(r"^Máximo (\d+) actividades; borra alguna antes$"), lambda m: f"Maximum {m[1]} activities; delete one first"),
+    (re.compile(r"^Plantilla desconocida\. Opciones: (.*)$"), lambda m: f"Unknown template. Options: {m[1]}"),
     (re.compile(r"^Actividad desconocida\. Opciones: (.*)$"), lambda m: f"Unknown activity. Options: {m[1]}"),
     (re.compile(r"^Ya se verifican (\d+) lugares extra en este servidor \(es el tope para no gastar la cuota de Open-Meteo\)$"),
      lambda m: f"{m[1]} extra places are already verified on this server (the cap that protects the Open-Meteo quota)"),

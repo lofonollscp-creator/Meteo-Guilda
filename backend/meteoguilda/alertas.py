@@ -54,6 +54,7 @@ TIPOS = {
     "meteo": "Tiempo en un lugar",
     "ruta": "Tiempo en una ruta guardada",
     "parte": "Parte del día",
+    "actividad": "Buen momento para una actividad",
 }
 
 
@@ -102,11 +103,16 @@ class ParteP(_Lugar):
     hora: int = Field(7, ge=0, le=23)                 # hora local (zona de las preferencias) a partir de la que se manda
 
 
-MODELOS = {"tropo": TropoP, "hf": HfP, "satelite": SateliteP, "meteo": MeteoP, "ruta": RutaP, "parte": ParteP}
+class ActividadP(BaseModel):
+    actividad_id: int                                 # una de las de mis_actividades.py (con su lugar): avisa una vez por franja que se abre en 36 h
+
+
+MODELOS = {"tropo": TropoP, "hf": HfP, "satelite": SateliteP, "meteo": MeteoP, "ruta": RutaP, "parte": ParteP, "actividad": ActividadP}
+VENTANA_ACTIVIDAD_H = 36
 
 
 class AlertaIn(BaseModel):
-    tipo: Literal["tropo", "hf", "satelite", "meteo", "ruta", "parte"]
+    tipo: Literal["tropo", "hf", "satelite", "meteo", "ruta", "parte", "actividad"]
     nombre: str | None = Field(None, max_length=80)
     params: dict = Field(default_factory=dict)
 
@@ -152,6 +158,13 @@ def validar(tipo: str, params: dict, sub: str | None = None) -> dict:
         raise HTTPException(404, "No existe esa ruta guardada")
     if tipo == "satelite":
         p["norad"] = sorted(set(p["norad"]))
+    if tipo == "actividad" and sub is not None:
+        from . import mis_actividades
+        a = mis_actividades.una(sub, p["actividad_id"])
+        if not a:
+            raise HTTPException(404, "No existe esa actividad")
+        if not a["lugar"]:
+            raise HTTPException(422, "Para avisarte, la actividad necesita su lugar")
     return p
 
 
@@ -361,6 +374,24 @@ async def evaluar(a: dict, memo: _Memo, p: dict, ahora: datetime, sub: str | Non
         if ahora.astimezone(_zona(p)).hour < q["hora"]:
             return []
         return [await parte(memo, q, p, ahora, f"parte:{aid}:{dia}")]
+    if t == "actividad":
+        from . import mis_actividades
+        act = mis_actividades.una(sub, q["actividad_id"]) if sub else None
+        if not act or not act["lugar"]:
+            return []
+        lu = act["lugar"]
+        v = mis_actividades.ventanas(await memo.get("resumen", lu["lat"], lu["lon"]), act, ahora)
+        w = v["proxima"]
+        if not w or datetime.fromisoformat(w["desde_utc"]) > ahora + timedelta(hours=VENTANA_ACTIVIDAD_H):
+            return []
+        donde = f" en {lu['nombre']}" if lu.get("nombre") else ""
+        hoy = datetime.fromisoformat(w["desde_utc"]).astimezone(_zona(p)).date() == ahora.astimezone(_zona(p)).date()
+        cuando = ("hoy" if hoy else w["dia"]) + f" de {w['desde'][11:16]} a {w['hasta'][11:16]}"
+        extra = [x for x in ((f"{w['temp_c'][0]}–{w['temp_c'][1]} °C" if w.get("temp_c") else None),
+                             (f"rachas hasta {w['racha_max_kmh']} km/h" if w.get("racha_max_kmh") is not None else None),
+                             (f"{w['prob_lluvia_max_pct']} % de modelos con lluvia" if w.get("prob_lluvia_max_pct") else "sin lluvia")) if x]
+        return [{"clave": f"act:{aid}:{w['desde_utc'][:13]}", "titulo": f"Buen momento: {act['nombre']}{donde}", "url": "/#/forecast", "cuando": ahora,
+                 "cuerpo": f"{cuando.capitalize()}: se cumplen todos tus límites (" + ", ".join(extra) + ").", "valor": w["horas"]}]
     if t == "ruta":
         ruta = rutas_guardadas.una(sub, q["ruta_id"]) if sub else None
         if not ruta:
@@ -493,7 +524,8 @@ def catalogo() -> dict:
                            "meteo": "lat, lon, nombre?, variable (viento | racha | lluvia | oleaje | helada | calor | nieve | aviso), umbral (helada: salta si la mínima "
                                     "baja hasta él, °C; calor °C; nieve cm en 24 h; aviso: nivel 1-3)",
                            "ruta": "ruta_id (de /api/rutas), variable, umbral",
-                           "parte": "lat, lon, nombre?, hora (0-23, hora local a partir de la que se manda; una vez al día)"}}
+                           "parte": "lat, lon, nombre?, hora (0-23, hora local a partir de la que se manda; una vez al día)",
+                           "actividad": "actividad_id (de /api/actividades, con lugar guardado): avisa una vez por franja buena que empiece en las próximas 36 h"}}
 
 
 @router.get("/api/alertas")

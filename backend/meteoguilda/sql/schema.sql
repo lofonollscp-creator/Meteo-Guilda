@@ -264,3 +264,11 @@ CREATE TABLE IF NOT EXISTS cumbres (
   geom GEOGRAPHY(Point, 4326) NOT NULL, actualizado TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS cumbres_geom ON cumbres USING GIST (geom);
+
+-- Mis actividades: límites propios para buscar franjas buenas (ver mis_actividades.py). Lugar redondeado a ~1 km; se borran con la cuenta
+CREATE TABLE IF NOT EXISTS actividades (
+  id BIGSERIAL PRIMARY KEY, sub TEXT NOT NULL, nombre TEXT NOT NULL, icono TEXT, base TEXT, limites JSONB NOT NULL,
+  desde SMALLINT NOT NULL DEFAULT 8, hasta SMALLINT NOT NULL DEFAULT 20, dias SMALLINT[] NOT NULL DEFAULT '{0,1,2,3,4,5,6}',
+  duracion_h SMALLINT NOT NULL DEFAULT 2, lugar JSONB, creada TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS actividades_sub ON actividades (sub);
