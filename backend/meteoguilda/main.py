@@ -33,6 +33,7 @@ from . import radar as radar_mod
 from . import ensemble as ensemble_mod
 from . import push, reglas, memoria, configuracion, uso_ia, estado as estado_mod
 from . import energia as energia_mod
+from . import montana as montana_mod
 from . import activacion, alertas, clima, es_vhf, mar_parte, mis_actividades, aprs_vivo, conversaciones, descargas, diario, momento, partes, reportes, rutas_guardadas, qsl_servicios, salidas
 from . import mar as mar_mod
 from . import comparar as comparar_mod
@@ -254,6 +255,7 @@ def fuentes_alertas(http: httpx.AsyncClient) -> alertas.Fuentes:
                            avisos=lambda: avisos_mod.todos(http),
                            ensemble=lambda la, lo: ensemble_mod.obtener(http, la, lo, verif.lugar_de(la, lo), cuota_om.estado),
                            es=lambda banda: es_vhf.spots(http, banda),
+                           montana=lambda la, lo, alt: montana_mod.parte(http, la, lo, alt),
                            energia=lambda la, lo, kwp, inc, ori: energia_mod.datos(http, la, lo, {"kwp": kwp, "inclinacion": inc, "orientacion": ori}))
 
 
@@ -333,6 +335,7 @@ app.include_router(mar_parte.router)
 app.include_router(clima.router)
 app.include_router(es_vhf.router)
 app.include_router(energia_mod.router)
+app.include_router(montana_mod.router)
 app.include_router(reportes.router)
 app.include_router(momento.router)
 app.include_router(qsl_servicios.router)
