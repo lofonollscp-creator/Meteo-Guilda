@@ -730,6 +730,20 @@ async def plan_activation(reference: str | None = None, lat: float | None = None
 
 
 @mcp.tool()
+async def forecast_at(lat: float, lon: float, time_iso: str) -> dict:
+    """El tiempo en un lugar a una hora concreta (hasta 5 días; ISO 8601 con zona): cielo, temperatura, lluvia y % de modelos que la dan, viento,
+    rachas, confianza, consejos (paraguas, abrigo…) y avisos oficiales vigentes a esa hora. Para «¿necesito paraguas para la cena del jueves?»."""
+    return await _call("GET", "/api/prevision/momento", params={"lat": lat, "lon": lon, "hora": time_iso})
+
+
+@mcp.tool()
+async def forecast_at_many(moments: list[dict]) -> dict:
+    """Lo mismo que forecast_at para hasta 20 momentos a la vez: [{"lat", "lon", "hora" (ISO), "id"?}] (como mucho 8 lugares distintos).
+    Útil para repasar las citas de una agenda: manda solo lugar y hora, nunca títulos ni asistentes."""
+    return await _call("POST", "/api/prevision/momento", json={"momentos": moments})
+
+
+@mcp.tool()
 async def list_saved_routes(ctx: Context) -> dict:
     """Tus rutas guardadas (nombre, modo y puntos de paso): para las alertas de ruta y el planificador de salidas. Requiere OAuth."""
     return await _as(_need_who(ctx), "GET", "/api/rutas")

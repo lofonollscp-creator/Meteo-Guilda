@@ -39,6 +39,9 @@ CATALOGO: dict[str, tuple[str, str]] = {
     "ruta": ("Ruta a pie o en coche entre lugares con la meteo a la hora de paso y nivel de riesgo. Con ruta_guardada usa una ruta suya (también las importadas de GPX).",
              "desde, hasta, modo (foot|car), vias (lista opcional), ruta_guardada (nombre, en vez de desde/hasta), salida (ISO opcional)"),
     "observaciones": ("Observaciones reales cercanas: estaciones (APRS, METAR, XEMA) y lo que han enviado personas en las últimas horas (lluvia, granizo, niebla…).", "lugar, km"),
+    "tiempo_evento": ("El tiempo en un lugar a una hora concreta de los próximos 5 días, con consejos (paraguas, abrigo) y avisos: para una cita, cena, "
+                      "partido o viaje («¿necesito paraguas para la cena del jueves a las 21?»). Calcula tú la fecha y hora en ISO a partir de la fecha de hoy.",
+                      "lugar, hora (ISO 8601, p. ej. 2026-12-10T21:00)"),
     "reportar": ("Propone enviar una observación de lo que la persona ve AHORA donde está (ella confirma con un botón): tipo despejado|nubes|llovizna|lluvia|"
                  "chubasco|nieve|aguanieve|granizo|niebla|tormenta|viento|helada|calima, intensidad 1-3 y texto corto. Solo si dice lo que está viendo.",
                  "tipo, intensidad, texto, lugar (por defecto aquí)"),
@@ -416,6 +419,20 @@ async def ejecutar(env: Entorno, nombre: str, a: dict) -> dict:
                 r = await _api(env, "PATCH", f"/api/diario/{f['id']}", cuenta=True, json=cambios)
                 return {**out, "ok": True, "resultado": {k: r.get(k) for k in ("id", "nombre", "valoracion", "vuelta", "notas")}}
             raise ErrorHerramienta("Acción no válida: lista, apuntar, repasar, valorar o limites")
+        if nombre == "tiempo_evento":
+            p = await resolver(env, a.get("lugar"))
+            hora = str(a.get("hora") or a.get("cuando") or "").strip()
+            try:
+                t = datetime.fromisoformat(hora.replace("Z", "+00:00"))
+            except ValueError as e:
+                raise ErrorHerramienta("Indica la hora en ISO 8601, p. ej. 2026-12-10T21:00") from e
+            if t.tzinfo is None:                           # hora local de España si no dice zona
+                from zoneinfo import ZoneInfo
+                t = t.replace(tzinfo=ZoneInfo("Europe/Madrid"))
+            out["lugar"] = p["name"]
+            _lug(env, p)
+            r = await _api(env, "GET", "/api/prevision/momento", params={"lat": p["lat"], "lon": p["lon"], "hora": t.isoformat()})
+            return {**out, "ok": True, "resultado": {k: v for k, v in r.items() if k not in ("lat", "lon", "id")}}
         if nombre == "reportar":
             from . import reportes
             tipo = str(a.get("tipo") or "").strip().lower()
@@ -632,7 +649,7 @@ ETIQUETAS = {"buscar_lugar": "Búsqueda de lugar", "prevision": "Previsión de m
              "satelites": "Pasos de satélite", "astro": "Sol y luna", "portatil": "Operación portátil", "ventanas_radio": "Ventanas de radio",
              "locator": "Locator", "anotar_qso": "Anotar contacto", "probabilidades": "Probabilidades (conjuntos)",
              "proximas_horas": "Próximas 3 horas", "acierto_modelos": "Acierto de los modelos", "cluster_dx": "Clúster DX", "aprs_cerca": "APRS cercano",
-             "planificar_salida": "Planificador de salidas", "parte_salida": "Parte de salida", "reportar": "Enviar observación", "activacion": "Activación SOTA/POTA", "diario_salidas": "Diario de salidas", "crear_alerta": "Crear alerta", "avisar_paso": "Aviso de paso", "recordar": "Recordar preferencia", "guardar_lugar": "Guardar lugar", "usar_como_mi_ubicacion": "Mi ubicación"}
+             "planificar_salida": "Planificador de salidas", "parte_salida": "Parte de salida", "reportar": "Enviar observación", "tiempo_evento": "El tiempo a esa hora", "activacion": "Activación SOTA/POTA", "diario_salidas": "Diario de salidas", "crear_alerta": "Crear alerta", "avisar_paso": "Aviso de paso", "recordar": "Recordar preferencia", "guardar_lugar": "Guardar lugar", "usar_como_mi_ubicacion": "Mi ubicación"}
 
 
 def resumen_uso(res: list[dict]) -> list[dict]:

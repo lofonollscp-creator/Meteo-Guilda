@@ -191,7 +191,7 @@ def summarize(data: dict, step_h: int = 3, max_steps: int = 40, now: datetime | 
     detail = {v: {m: s for m, s in per.items() if any(x is not None for x in s)} for v, per in detail.items()}
     used = sorted({m for per in detail.values() for m in per if m in MODELS}, key=MODELS.index)
     return {"lat": data.get("latitude"), "lon": data.get("longitude"), "elevation_m": data.get("elevation"),
-            "models": used or CORE_MODELS, "por_modelo": detail, "steps": steps}
+            "models": used or CORE_MODELS, "por_modelo": detail, "steps": steps, "utc_offset_s": data.get("utc_offset_seconds", 0)}
 
 
 def parse_time(s: str) -> datetime:
