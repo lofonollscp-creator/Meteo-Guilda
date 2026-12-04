@@ -382,6 +382,21 @@ async def sea_activities() -> dict:
 
 
 @mcp.tool()
+async def climate_anomaly(lat: float, lon: float) -> dict:
+    """¿Es normal este tiempo? Frente a 1991-2020 (ERA5, celda de ~25 km): hoy y los 7 próximos días (anomalía de la máxima, categoría,
+    récords del día y si se batirían), últimos 30 días y mes en curso (anomalía de temperatura, % de la lluvia normal), días seguidos sin llover
+    y lluvia del año frente a lo normal. Si responde `pendiente`, se están calculando las normales de ese lugar: reintenta en unos minutos."""
+    return await _call("GET", "/api/clima/anomalia", params={"lat": lat, "lon": lon})
+
+
+@mcp.tool()
+async def climate_day(lat: float, lon: float, date: str) -> dict:
+    """Normales y récords 1991-2020 de un día del calendario (`date` AAAA-MM-DD o MM-DD) en un punto: máxima y mínima medias y su dispersión,
+    probabilidad de lluvia y récords de máxima, mínima y lluvia con su año."""
+    return await _call("GET", "/api/clima/dia", params={"lat": lat, "lon": lon, "fecha": date})
+
+
+@mcp.tool()
 async def get_sea_state(lat: float, lon: float) -> dict:
     """Estado del mar de un punto costero: altura y periodo del oleaje, mar de fondo, dirección, temperatura del agua y estado Douglas, ahora y 48 h.
     `hay_mar=false` si el punto está tierra adentro."""

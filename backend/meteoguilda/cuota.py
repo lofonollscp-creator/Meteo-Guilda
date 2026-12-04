@@ -42,6 +42,9 @@ def peso(url: str) -> float:
     nvars = sum(len([x for x in uno(k).split(",") if x.strip()]) for k in ("hourly", "daily", "current", "minutely_15"))
     try:
         dias = int(uno("forecast_days") or 7) + int(uno("past_days") or 0)
+        if uno("start_date") and uno("end_date"):          # históricos (archive): cuentan los días pedidos
+            from datetime import date
+            dias = (date.fromisoformat(uno("end_date")) - date.fromisoformat(uno("start_date"))).days + 1
     except ValueError:
         dias = 7
     return round(puntos * modelos * max(1.0, nvars / 10) * max(1.0, dias / 14), 2)

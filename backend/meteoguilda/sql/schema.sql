@@ -272,3 +272,8 @@ CREATE TABLE IF NOT EXISTS actividades (
   duracion_h SMALLINT NOT NULL DEFAULT 2, lugar JSONB, creada TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS actividades_sub ON actividades (sub);
+
+-- Normales 1991-2020 (ERA5) por celda de 0,25°: se calculan una vez y se comparten (ver clima.py). No son datos de nadie
+CREATE TABLE IF NOT EXISTS clima_normales (
+  lat REAL NOT NULL, lon REAL NOT NULL, datos JSONB NOT NULL, creada TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (lat, lon)
+);
