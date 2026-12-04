@@ -32,6 +32,7 @@ from . import ahora as ahora_mod
 from . import radar as radar_mod
 from . import ensemble as ensemble_mod
 from . import push, reglas, memoria, configuracion, uso_ia, estado as estado_mod
+from . import consumo_luz as consumo_luz_mod
 from . import energia as energia_mod
 from . import montana as montana_mod
 from . import activacion, alertas, clima, es_vhf, mar_parte, mis_actividades, aprs_vivo, conversaciones, descargas, diario, momento, partes, reportes, rutas_guardadas, qsl_servicios, salidas
@@ -335,6 +336,7 @@ app.include_router(mar_parte.router)
 app.include_router(clima.router)
 app.include_router(es_vhf.router)
 app.include_router(energia_mod.router)
+app.include_router(consumo_luz_mod.router)
 app.include_router(montana_mod.router)
 app.include_router(reportes.router)
 app.include_router(momento.router)

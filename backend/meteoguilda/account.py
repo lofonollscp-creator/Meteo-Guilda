@@ -215,6 +215,8 @@ def delete_me(request: Request):
     mis_actividades.borrar_de(user["sub"])   # actividades con sus límites (sus alertas se borran con alertas.borrar_de)
     from . import energia
     energia.borrar_de(user["sub"])           # placas y consumo típico
+    from . import consumo_luz
+    consumo_luz.borrar_de(user["sub"])       # aparatos de casa
     reportes.borrar_de(user["sub"])          # observaciones enviadas (y sus fotos)
     push.borrar_de(user["sub"])          # dispositivos de notificaciones
     alertas.borrar_de(user["sub"])       # alertas de radio y salidas, sus límites y lo enviado

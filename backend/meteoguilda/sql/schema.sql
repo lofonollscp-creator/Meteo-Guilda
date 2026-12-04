@@ -278,6 +278,11 @@ CREATE TABLE IF NOT EXISTS energia_instalaciones (
   sub TEXT PRIMARY KEY, datos JSONB NOT NULL, actualizada TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- Consumo de luz: los aparatos que la persona tiene enchufados (ver consumo_luz.py). Se borra con la cuenta
+CREATE TABLE IF NOT EXISTS energia_aparatos (
+  sub TEXT PRIMARY KEY, lista JSONB NOT NULL, actualizada TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 -- Normales 1991-2020 (ERA5) por celda de 0,25°: se calculan una vez y se comparten (ver clima.py). No son datos de nadie
 CREATE TABLE IF NOT EXISTS clima_normales (
   lat REAL NOT NULL, lon REAL NOT NULL, datos JSONB NOT NULL, creada TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (lat, lon)

@@ -67,6 +67,14 @@ CATALOGO: dict[str, tuple[str, str]] = {
                 "horario de la luz (PVPC, solo España) y lo que cubren sus placas solares (las guardadas en su cuenta o kwp, inclinacion, orientacion "
                 "que diga ahora; 180 = sur). Con accion=guardar, guarda sus placas.",
                 "lugar, consumo_kwh (lavadora ≈ 1,5; coche ≈ 15), duracion_h, kwp, inclinacion, orientacion, accion (consultar|guardar)"),
+    "precio_luz": ("Precio de la luz (PVPC, España) hora a hora desde ahora: el de ahora y si es barata, media o cara, las horas y tramos más baratos "
+                   "y caros y los mejores bloques de 1–4 h para poner algo.", ""),
+    "consumo_luz": ("CALCULADORA DE CONSUMO: cuánto gastan (kWh/día y /mes) y cuestan (€/mes con el PVPC o su precio fijo) los aparatos que tiene "
+                    "enchufados, qué gasta más y cuándo poner lo que se puede mover de hora (lavadora, termo, coche…) para ahorrar. Pasa en `aparatos` "
+                    "TODOS los que te haya dicho en la conversación (lista de {nombre, cantidad, potencia_w, horas_dia, usos_semana, kwh_uso} con lo que sepas; "
+                    "los típicos se completan solos), o texto («nevera, 2 teles 4 h, lavadora 5 por semana»). Con cuenta: accion=añadir/quitar "
+                    "los guarda en su lista, ver/calcular sin aparatos usa su lista guardada, guardar la sustituye.",
+                    "aparatos, accion (calcular|añadir|quitar|ver|guardar), precio_fijo (€/kWh)"),
     "vhf": ("VHF AHORA: esporádica E con spots reales de PSKReporter (últimos 15 min) en 6m, 4m o 2m (si se abre, hacia dónde y hasta dónde llegaría "
             "desde su QTH, MUF estimada y si el 2 m puede abrirse) y tropo por direcciones (8 rumbos a 150 km, 24 h).", "lugar, banda (6m|4m|2m)"),
     "condiciones_hf": ("Índices solares y condiciones HF actuales.", ""),
@@ -202,6 +210,121 @@ def _num_es(v: Any) -> float:
     if re.fullmatch(r"\d{1,3}(\.\d{3})+", s):
         s = s.replace(".", "")
     return float(s.replace(",", "."))
+
+
+_NUM = r"(\d+(?:[.,]\d+)?)"
+
+
+def _aparato_de_texto(t: str) -> dict | None:
+    """«2 teles 4 h», «lavadora 5 veces por semana», «estufa de 2000 W 3 h», «coche 12 kWh 2 cargas a la semana» → aparato."""
+    t = t.strip(" .")
+    if not t:
+        return None
+    d: dict = {}
+    if m := re.search(_NUM + r"\s*(kw|w)\b(?!h)", t, re.I):
+        d["potencia_w"] = _num_es(m[1]) * (1000 if m[2].lower() == "kw" else 1)
+    if m := re.search(_NUM + r"\s*kwh", t, re.I):
+        d["kwh_uso"] = _num_es(m[1])
+    if m := re.search(_NUM + r"\s*(?:veces|lavados|lavadoras|usos|cargas|coladas|ciclos)?\s*(?:a la|por|/|cada)\s*semana", t, re.I):
+        d["usos_semana"] = _num_es(m[1])
+    elif m := re.search(_NUM + r"\s*(?:veces|usos|cargas)?\s*(?:al|por|/)\s*d[ií]a", t, re.I):
+        d["usos_semana"] = _num_es(m[1]) * 7
+    if m := re.search(_NUM + r"\s*(?:h|horas?)\b", t, re.I):
+        d["horas_dia"] = _num_es(m[1])
+    elif m := re.search(_NUM + r"\s*min(?:utos)?\b", t, re.I):
+        d["horas_dia"] = round(_num_es(m[1]) / 60, 2)
+    if re.search(r"\btodo el d[ií]a\b|24 ?h", t, re.I):
+        d["horas_dia"] = 24
+    if m := re.match(r"\s*(\d{1,2})\s+(?!kw|w\b|h\b|horas?\b)", t, re.I):
+        d["cantidad"] = int(m[1])
+    nombre = re.sub(r"\b(de|con|unos?|unas?|las?|los?|el|mi|mis)\b", " ", re.sub(r"\d+(?:[.,]\d+)?\s*(?:kwh|kw|w|h|horas?|min(?:utos)?|veces|usos|cargas|lavados|coladas|ciclos)?\b", " ", t, flags=re.I), flags=re.I)
+    nombre = re.sub(r"\b(veces|por|a|al|semana|d[ií]a|horas?|cada|todo|usos|cargas|lavados)\b", " ", nombre, flags=re.I)
+    d["nombre"] = re.sub(r"\s+", " ", nombre).strip(" ,.-")[:60] or t[:60]
+    return d
+
+
+def _aparatos_de(v: Any) -> list[dict]:
+    """Lo que pasa el modelo (lista de dicts, lista de textos o un texto con comas) → lista para /api/energia/consumo."""
+    if v in (None, "", []):
+        return []
+    items = v if isinstance(v, list) else re.split(r"\s*(?:[;,\n]|\by\b)\s*", str(v))
+    out = []
+    campos = {"potencia_w": 0, "horas_dia": 24, "standby_w": 200, "kwh_uso": 150, "usos_semana": 70, "kwh_dia": 300}
+    for x in items[:60]:
+        if isinstance(x, str):
+            d = _aparato_de_texto(x)
+            if d:
+                out.append(d)
+            continue
+        if not isinstance(x, dict):
+            continue
+        d = {"nombre": str(x.get("nombre") or x.get("id") or "")[:60] or None, "id": x.get("id") if isinstance(x.get("id"), str) else None}
+        for k, hi in campos.items():
+            if x.get(k) not in (None, ""):
+                try:
+                    d[k] = min(25000.0 if k == "potencia_w" else float(hi), max(0.0, _num_es(x[k])))
+                except ValueError as e:
+                    raise ErrorHerramienta(f"Valor no válido para {k} de «{d['nombre']}»") from e
+        if x.get("cantidad") not in (None, ""):
+            try:
+                d["cantidad"] = min(50, max(1, int(_num_es(x["cantidad"]))))
+            except ValueError:
+                pass
+        if isinstance(x.get("desplazable"), bool):
+            d["desplazable"] = x["desplazable"]
+        out.append({k: v2 for k, v2 in d.items() if v2 is not None})
+    return [d for d in out if d.get("nombre") or d.get("id")]
+
+
+def _clave_aparato(d: dict) -> str:
+    from . import consumo_luz
+    b = consumo_luz.buscar(d.get("id")) or consumo_luz.buscar(d.get("nombre"))
+    return b["id"] if b else consumo_luz._norm(d.get("nombre") or "")
+
+
+async def _consumo_luz(env: Entorno, a: dict) -> dict:
+    accion = str(a.get("accion") or "calcular").lower().replace("anadir", "añadir")
+    nuevos = _aparatos_de(a.get("aparatos") or a.get("aparato"))
+    precio = None
+    if a.get("precio_fijo") not in (None, ""):
+        try:
+            precio = min(2.0, max(0.01, _num_es(a["precio_fijo"])))
+        except ValueError as e:
+            raise ErrorHerramienta("Precio fijo no válido (€/kWh)") from e
+    lista, guardados = nuevos, False
+    if accion in ("añadir", "quitar", "guardar", "ver") or (not nuevos and env.sub):
+        if not env.sub:
+            if accion == "calcular" or not nuevos:
+                raise ErrorHerramienta("Para usar o guardar tu lista de aparatos inicia sesión; sin cuenta, dime los aparatos y lo calculo")
+            accion = "calcular"
+        else:
+            mios = (await _api(env, "GET", "/api/energia/aparatos/mios", cuenta=True))["aparatos"]
+            if accion == "añadir":
+                nuevas = {_clave_aparato(d) for d in nuevos}
+                lista = [d for d in mios if _clave_aparato(d) not in nuevas] + nuevos
+            elif accion == "quitar":
+                fuera = {_clave_aparato(d) for d in nuevos}
+                lista = [d for d in mios if _clave_aparato(d) not in fuera]
+            elif accion == "guardar":
+                lista = nuevos
+            else:
+                lista = mios
+            if accion in ("añadir", "quitar", "guardar"):
+                await _api(env, "PUT", "/api/energia/aparatos/mios", cuenta=True, json={"aparatos": lista})
+                guardados = True
+    if not lista:
+        if guardados:
+            return {"guardados": True, "aparatos": [], "frase": "Tu lista de aparatos ha quedado vacía."}
+        raise ErrorHerramienta("Dime qué aparatos tienes enchufados (y, si lo sabes, potencia y horas de uso)")
+    body: dict = {"aparatos": lista}
+    if precio:
+        body["precio_fijo"] = precio
+    if env.casa:
+        body["lat"], body["lon"] = env.casa["lat"], env.casa["lon"]
+    r = await _api(env, "POST", "/api/energia/consumo", json=body)
+    filas = [{k: f.get(k) for k in ("nombre", "cantidad", "kwh_dia", "kwh_mes", "eur_mes", "pct", "suposicion", "mejor")} for f in r["aparatos"]]
+    return {"frase": r["frase"], "total": r["total"], "precio": r["precio"], "aparatos": filas, "avisos": r.get("avisos") or [],
+            "guardados": guardados, "nota": r.get("nota")}
 
 
 async def resolver(env: Entorno, q: Any) -> dict:
@@ -590,6 +713,16 @@ async def ejecutar(env: Entorno, nombre: str, a: dict) -> dict:
                 ts = [t for t in r["temp_cumbre_c"] if t is not None]
                 res["temp_cumbre_min_max_24h"] = [min(ts), max(ts)] if ts else None
             return {**out, "ok": True, "resultado": res}
+        if nombre == "precio_luz":
+            r = await _api(env, "GET", "/api/energia/precios")
+            px = r.get("proximas") or {}
+            hs = px.get("horas") or []
+            res = {"frase": px.get("frase"), "ahora": px.get("ahora"), "resumen": px.get("resumen"), "mejores_bloques": px.get("mejores_bloques"),
+                   "tramos": px.get("tramos"), "horas": [{k: h.get(k) for k in ("hora", "eur_kwh", "nivel", "periodo")} for h in hs[:36]],
+                   "tarifa": r.get("tarifa"), "nota": r.get("nota")}
+            return {**out, "ok": True, "resultado": res}
+        if nombre == "consumo_luz":
+            return {**out, "ok": True, "resultado": await _consumo_luz(env, a)}
         if nombre == "conversaciones":
             if not env.sub:
                 raise ErrorHerramienta("Sin sesión no hay conversaciones guardadas")
@@ -885,7 +1018,7 @@ ETIQUETAS = {"buscar_lugar": "Búsqueda de lugar", "prevision": "Previsión de m
              "satelites": "Pasos de satélite", "astro": "Sol y luna", "portatil": "Operación portátil", "ventanas_radio": "Ventanas de radio",
              "locator": "Locator", "anotar_qso": "Anotar contacto", "probabilidades": "Probabilidades (conjuntos)",
              "proximas_horas": "Próximas 3 horas", "acierto_modelos": "Acierto de los modelos", "cluster_dx": "Clúster DX", "aprs_cerca": "APRS cercano",
-             "planificar_salida": "Planificador de salidas", "parte_salida": "Parte de salida", "reportar": "Enviar observación", "tiempo_evento": "El tiempo a esa hora", "mejor_momento": "Tu mejor momento", "parte_mar": "Parte de mar", "vhf": "VHF ahora", "energia": "Energía en casa", "montana": "Parte de montaña", "clima": "¿Es normal?", "activacion": "Activación SOTA/POTA", "diario_salidas": "Diario de salidas", "crear_alerta": "Crear alerta", "avisar_paso": "Aviso de paso", "recordar": "Recordar preferencia", "guardar_lugar": "Guardar lugar", "usar_como_mi_ubicacion": "Mi ubicación"}
+             "planificar_salida": "Planificador de salidas", "parte_salida": "Parte de salida", "reportar": "Enviar observación", "tiempo_evento": "El tiempo a esa hora", "mejor_momento": "Tu mejor momento", "parte_mar": "Parte de mar", "vhf": "VHF ahora", "energia": "Energía en casa", "precio_luz": "Precio de la luz", "consumo_luz": "Consumo de luz", "montana": "Parte de montaña", "clima": "¿Es normal?", "activacion": "Activación SOTA/POTA", "diario_salidas": "Diario de salidas", "crear_alerta": "Crear alerta", "avisar_paso": "Aviso de paso", "recordar": "Recordar preferencia", "guardar_lugar": "Guardar lugar", "usar_como_mi_ubicacion": "Mi ubicación"}
 
 
 def resumen_uso(res: list[dict]) -> list[dict]:
