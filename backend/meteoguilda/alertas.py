@@ -57,6 +57,7 @@ TIPOS = {
     "actividad": "Buen momento para una actividad",
     "mar": "Buen mar para una actividad",
     "es": "Esporádica E abierta para ti (VHF)",
+    "energia": "Mejores horas de luz y sol para mañana",
 }
 
 
@@ -118,12 +119,21 @@ class EsP(_Lugar):
     banda: Literal["6m", "4m", "2m"] = "6m"              # avisa cuando hay una nube de Es en el salto desde tu QTH (spots reales de PSKReporter)
 
 
-MODELOS = {"tropo": TropoP, "hf": HfP, "satelite": SateliteP, "meteo": MeteoP, "ruta": RutaP, "parte": ParteP, "actividad": ActividadP, "mar": MarP, "es": EsP}
+class EnergiaP(_Lugar):
+    kwp: float = Field(0, ge=0, le=100)                  # 0 = sin placas: solo precio (PVPC)
+    inclinacion: float = Field(30, ge=0, le=90)
+    orientacion: float = Field(180, ge=0, lt=360)        # brújula: 180 = sur
+    consumo_kwh: float = Field(2, gt=0, le=60)
+    duracion_h: int = Field(2, ge=1, le=8)
+    hora: int = Field(21, ge=0, le=23)                    # hora local a partir de la que manda la mejor franja de mañana (una vez al día)
+
+
+MODELOS = {"tropo": TropoP, "hf": HfP, "satelite": SateliteP, "meteo": MeteoP, "ruta": RutaP, "parte": ParteP, "actividad": ActividadP, "mar": MarP, "es": EsP, "energia": EnergiaP}
 VENTANA_ACTIVIDAD_H = 36
 
 
 class AlertaIn(BaseModel):
-    tipo: Literal["tropo", "hf", "satelite", "meteo", "ruta", "parte", "actividad", "mar", "es"]
+    tipo: Literal["tropo", "hf", "satelite", "meteo", "ruta", "parte", "actividad", "mar", "es", "energia"]
     nombre: str | None = Field(None, max_length=80)
     params: dict = Field(default_factory=dict)
 
@@ -224,7 +234,8 @@ class Fuentes:
     pasos: Callable[[float, float, list[int], float, float], Awaitable[list[dict]]]
     avisos: Callable[[], Awaitable[list[dict] | None]]
     ensemble: Callable[[float, float], Awaitable[dict | None]] | None = None
-    es: Callable[[str], Awaitable[dict]] | None = None          # recepciones de PSKReporter por banda (es_vhf.spots, compartidas)
+    es: Callable[[str], Awaitable[dict]] | None = None
+    energia: Callable[[float, float, float, float, float], Awaitable[dict]] | None = None   # sol y PVPC (energia.datos): lat, lon, kwp, inclinación, orientación          # recepciones de PSKReporter por banda (es_vhf.spots, compartidas)
 
 
 class _Memo:
@@ -357,6 +368,22 @@ async def evaluar(a: dict, memo: _Memo, p: dict, ahora: datetime, sub: str | Non
         franja = ahora.astimezone(_zona(p)).hour // 3                # como mucho un aviso cada 3 h por alerta
         return [{"clave": f"es:{aid}:{dia}:{franja}", "titulo": f"Se abre {banda} por esporádica E{hacia}{lugar}", "cuerpo": r["frase"],
                  "url": "/#/radio", "cuando": ahora, "valor": r["spots_es"]}]
+    if t == "energia":
+        if memo.f.energia is None or ahora.astimezone(_zona(p)).hour < q["hora"]:
+            return []
+        from . import energia
+        d = await memo.get("energia", q["lat"], q["lon"], q["kwp"], q["inclinacion"], q["orientacion"])
+        manana = (ahora.astimezone(_zona(p)) + timedelta(days=1)).strftime("%Y-%m-%d")
+        hs = [x for x in energia.horas(d["rad"], d["precios"], q, ahora) if x["hora"][:10] == manana]
+        vs = energia.ventanas(hs, q["consumo_kwh"], q["duracion_h"], 1) if hs else []
+        if not vs or (vs[0]["coste_eur"] is None and not vs[0]["solar_pct"]):
+            return []
+        w = vs[0]
+        extra = [x for x in ((f"placas ~{w['solar_pct']} %" if q["kwp"] and w["solar_pct"] else None),
+                             (f"luz a {w['precio_medio_eur_kwh']:.3f} €/kWh".replace(".", ",") if w["precio_medio_eur_kwh"] is not None else None),
+                             (f"~{w['coste_eur']:.2f} €".replace(".", ",") if w["coste_eur"] is not None else None)) if x]
+        return [{"clave": f"energia:{aid}:{dia}", "titulo": f"Mañana, mejor de {w['desde'][11:16]} a {w['hasta'][11:16]}{lugar}", "url": "/#/forecast", "cuando": ahora,
+                 "cuerpo": f"Para {q['consumo_kwh']:g} kWh en {q['duracion_h']} h: " + ", ".join(extra) + ".", "valor": w["coste_eur"] if w["coste_eur"] is not None else w["solar_pct"]}]
     if t == "hf":
         s = await memo.get("solar")
         kp, sfi = s.get("kp"), s.get("sfi")
@@ -576,6 +603,8 @@ def catalogo() -> dict:
                            "parte": "lat, lon, nombre?, hora (0-23, hora local a partir de la que se manda; una vez al día)",
                            "mar": "lat, lon, nombre?, actividad (baño | kayak | paddle | vela | surf | pesca), orientacion_mar? (grados hacia el mar): "
                                   "avisa una vez por franja buena de día que empiece en las próximas 24 h",
+                           "energia": "lat, lon, nombre?, kwp (0 = sin placas), inclinacion, orientacion (180 = sur), consumo_kwh, duracion_h, hora (0-23): "
+                                      "una vez al día, a partir de esa hora, la mejor franja de mañana (PVPC y sol)",
                            "es": "lat, lon, nombre?, banda (6m | 4m | 2m): avisa (como mucho cada 3 h) cuando PSKReporter ve esporádica E en el salto desde tu QTH",
                            "actividad": "actividad_id (de /api/actividades, con lugar guardado): avisa una vez por franja buena que empiece en las próximas 36 h"}}
 

@@ -212,6 +212,36 @@ async def get_vhf_propagation(lat: float, lon: float) -> dict:
 
 
 @mcp.tool()
+async def energy_best_hours(lat: float, lon: float, kwp: float = 0, tilt: float = 30, orientation: float = 180, load_kwh: float = 2, hours: int = 2) -> dict:
+    """Mejores horas para gastar `load_kwh` kWh en `hours` horas seguidas (lavadora, coche, bomba de calor) en las próximas 36 h: coste con el precio
+    horario de la luz (PVPC, solo España) y % que cubren las placas solares (kwp; tilt = inclinación; orientation en grados de brújula, 180 = sur).
+    Con kwp = 0, solo el precio. Producción orientativa a partir de la irradiancia prevista."""
+    return await _call("GET", "/api/energia", params={"lat": lat, "lon": lon, "kwp": kwp, "inclinacion": tilt, "orientacion": orientation,
+                                                       "consumo_kwh": load_kwh, "duracion_h": hours})
+
+
+@mcp.tool()
+async def electricity_prices() -> dict:
+    """Precio horario de la luz en España (PVPC, €/kWh) de hoy y, desde las ~20:30, de mañana."""
+    return await _call("GET", "/api/energia/precios")
+
+
+@mcp.tool()
+async def my_solar_setup(ctx: Context, lat: float | None = None, lon: float | None = None, load_kwh: float | None = None, hours: int | None = None) -> dict:
+    """Mejores horas con las placas y el consumo típico que la persona tiene guardados (y su lugar si no das lat/lon). Requiere OAuth."""
+    p = {k: v for k, v in {"lat": lat, "lon": lon, "consumo_kwh": load_kwh, "duracion_h": hours}.items() if v is not None}
+    return await _as(_need_who(ctx), "GET", "/api/energia/mia", params=p)
+
+
+@mcp.tool()
+async def save_solar_setup(ctx: Context, kwp: float, tilt: float = 30, orientation: float = 180, load_kwh: float = 2, hours: int = 2,
+                           lat: float | None = None, lon: float | None = None, name: str | None = None) -> dict:
+    """Guarda las placas de la persona (kWp, inclinación, orientación en grados de brújula, 180 = sur), su consumo típico y el lugar. Requiere OAuth."""
+    return await _as(_need_who(ctx), "PUT", "/api/energia/instalacion", json={"kwp": kwp, "inclinacion": tilt, "orientacion": orientation, "consumo_kwh": load_kwh,
+                                                                            "duracion_h": hours, "lat": lat, "lon": lon, "nombre": name})
+
+
+@mcp.tool()
 async def sporadic_e(lat: float, lon: float, band: Literal["6m", "4m", "2m"] = "6m") -> dict:
     """Esporádica E AHORA con spots reales de PSKReporter (últimos 15 min, caché compartida de 5 min): estado para ese QTH (cerrada, en la zona,
     abierta), nubes (puntos medios de los saltos, con locator, distancia y rumbo desde el QTH, y hasta dónde se llegaría), recepciones cerca,
@@ -612,7 +642,7 @@ async def list_alerts(ctx: Context) -> dict:
 
 
 @mcp.tool()
-async def create_alert(ctx: Context, tipo: Literal["tropo", "hf", "satelite", "meteo", "ruta", "parte", "actividad", "mar", "es"], params: dict,
+async def create_alert(ctx: Context, tipo: Literal["tropo", "hf", "satelite", "meteo", "ruta", "parte", "actividad", "mar", "es", "energia"], params: dict,
                        nombre: str | None = None) -> dict:
     """Crea una alerta que te llega como notificación push a tus dispositivos (actívalas antes en la web, Ajustes → Avisos). `params` según `tipo`:
     tropo {lat, lon, nombre?, nivel: "super-refracción"|"conducto"} ·
@@ -621,7 +651,8 @@ async def create_alert(ctx: Context, tipo: Literal["tropo", "hf", "satelite", "m
     meteo {lat, lon, nombre?, variable: viento|racha|lluvia|oleaje|helada|calor|nieve|aviso, umbral (km/h, mm, m; helada: °C, salta si la mínima BAJA hasta él;
     calor °C; nieve cm en 24 h; aviso: nivel 1-3)} · ruta {ruta_id (de list_saved_routes), variable, umbral} · parte {lat, lon, nombre?, hora (0-23)} ·
     actividad {actividad_id (de my_activities, con lugar)} · mar {lat, lon, nombre?, actividad: baño|kayak|paddle|vela|surf|pesca, orientacion_mar?} ·
-    es {lat, lon, nombre?, banda: "6m"|"4m"|"2m"} (esporádica E en el salto desde ese QTH, con spots de PSKReporter; como mucho cada 3 h).
+    es {lat, lon, nombre?, banda: "6m"|"4m"|"2m"} (esporádica E en el salto desde ese QTH, con spots de PSKReporter; como mucho cada 3 h) ·
+    energia {lat, lon, nombre?, kwp, inclinacion, orientacion (180 = sur), consumo_kwh, duracion_h, hora (0-23)} (la mejor franja de mañana, una vez al día).
     Cada alerta avisa como mucho una vez al día (los satélites, una por paso). Requiere OAuth."""
     return await _as(_need_who(ctx), "POST", "/api/alertas", json={"tipo": tipo, "params": params, "nombre": nombre})
 
