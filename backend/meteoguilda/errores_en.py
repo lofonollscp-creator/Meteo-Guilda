@@ -9,6 +9,11 @@ import re
 from typing import Callable
 
 EXACTO: dict[str, str] = {
+    "Ese parte no existe o ha caducado (duran 7 días)": "That trip briefing does not exist or has expired (they last 7 days)",
+    "No existe esa salida": "That outing does not exist",
+    "Esta salida no tiene horas de paso: no se puede comparar": "This outing has no passing times: it cannot be compared",
+    "La salida aún no ha empezado: haz el repaso a la vuelta": "The outing has not started yet: review it when you are back",
+    "Nada que cambiar": "Nothing to change",
     # sesión y permisos
     "Inicia sesión": "Please sign in",
     "Petición de otro sitio rechazada": "Request from another site rejected",
@@ -148,6 +153,10 @@ PATRONES: list[tuple[re.Pattern, Callable[[re.Match], str]]] = [
     (re.compile(r"^El umbral de (.+) debe estar entre (\S+) y (\S+) ?(.*)$"),
      lambda m: f"The {VARIABLES_EN.get(m[1], m[1])} threshold must be between {m[2]} and {m[3]}{(' ' + UNIDADES_EN.get(m[4], m[4])) if m[4] else ''}"),
     (re.compile(r"^Banda no válida: (.*)$"), lambda m: f"Invalid band: {m[1]}"),
+    (re.compile(r"^Máximo (\d+) salidas en el diario; borra alguna antes$"), lambda m: f"Maximum {m[1]} outings in the journal; delete one first"),
+    (re.compile(r"^Máximo (\d+) partes al día$"), lambda m: f"Maximum {m[1]} trip briefings a day"),
+    (re.compile(r"^No se pudo calcular el parte: (.*)$", re.S), lambda m: f"Could not compute the trip briefing: {m[1]}"),
+    (re.compile(r"^El fichero no es un GPX válido(.*)$", re.S), lambda m: f"The file is not a valid GPX{m[1]}"),
     (re.compile(r"^Parámetro «(.+)» no válido: (.*)$", re.S), lambda m: f"Invalid parameter «{m[1]}»: {m[2]}"),
     (re.compile(r"^Has llegado al límite de (\d+) consultas al día con la IA del servidor\. Vuelve mañana o añade tu propia clave de IA en Ajustes\.$"),
      lambda m: f"You have reached the limit of {m[1]} requests a day with the server AI. Come back tomorrow or add your own AI key in Settings."),

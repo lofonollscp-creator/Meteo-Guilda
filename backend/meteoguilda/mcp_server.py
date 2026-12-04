@@ -191,14 +191,15 @@ async def get_nearby_observations(lat: float, lon: float, radius_km: float = 40)
 
 
 @mcp.tool()
-async def plan_route(waypoints: list[dict], mode: Literal["foot", "car"] = "foot", depart_iso: str | None = None,
-                     with_ai_reading: bool = False, ctx: Context = None) -> dict:
+async def plan_route(waypoints: list[dict] | None = None, mode: Literal["foot", "car"] = "foot", depart_iso: str | None = None,
+                     with_ai_reading: bool = False, route_id: int | None = None, ctx: Context = None) -> dict:
     """Planifica una ruta a pie o en coche y evalúa la meteo a la hora de paso en cada punto.
-    `waypoints`: lista de {"lat":…, "lon":…} (mínimo 2). `depart_iso`: salida en ISO 8601 con zona (máx. 72 h).
+    `waypoints`: lista de {"lat":…, "lon":…} (mínimo 2), o `route_id` = una de tus rutas guardadas (list_saved_routes; si vino de un GPX
+    se usa su traza real; requiere OAuth). `depart_iso`: salida en ISO 8601 con zona (máx. 72 h).
     Devuelve distancia, duración, desnivel, nivel de riesgo (0-2) por tramo con motivos, mejores ventanas
     de salida, balizas y repetidores cercanos al recorrido."""
-    body = {"waypoints": waypoints, "mode": mode, "depart": depart_iso, "ia": with_ai_reading}
-    res = await _call("POST", "/api/route", json=body)
+    body = {"waypoints": waypoints or [], "mode": mode, "depart": depart_iso, "ia": with_ai_reading, "ruta_id": route_id}
+    res = await (_as(_need_who(ctx), "POST", "/api/route", json=body) if route_id is not None else _call("POST", "/api/route", json=body))
     res.pop("geometria", None)  # pesada; el modelo no la necesita
     return await _quiza_enlace(ctx, "ruta", res)
 
@@ -619,6 +620,81 @@ async def update_conversation(ctx: Context, conversation_id: str, title: str | N
 async def delete_conversation(ctx: Context, conversation_id: str) -> dict:
     """Borra una conversación guardada en la cuenta (no toca la copia de los dispositivos). Requiere OAuth."""
     return await _as(_need_who(ctx), "DELETE", f"/api/conversaciones/{conversation_id}")
+
+
+@mcp.tool()
+async def import_gpx(ctx: Context, gpx: str, name: str | None = None, mode: Literal["foot", "car"] = "foot") -> dict:
+    """Guarda una ruta desde el TEXTO de un fichero GPX (track o route): conserva la traza real (hasta 600 puntos) para el planificador,
+    los partes y las alertas de ruta. Sin `name` usa el del GPX. Con un nombre que ya existe, la sustituye. Requiere OAuth."""
+    return await _as(_need_who(ctx), "POST", "/api/rutas/gpx", json={"gpx": gpx, "nombre": name, "modo": mode})
+
+
+@mcp.tool()
+async def create_trip_briefing(ctx: Context, route_id: int | None = None, waypoints: list[dict] | None = None, depart_iso: str | None = None,
+                               mode: Literal["foot", "car"] = "foot", title: str | None = None, group: str | None = None,
+                               plan_b: str | None = None, notes: str | None = None) -> dict:
+    """Crea un PARTE DE SALIDA para el grupo y devuelve un ENLACE PÚBLICO (cualquiera que lo tenga lo ve, sin cuenta; caduca en 7 días):
+    hora de salida y llegada, hora límite para darse la vuelta, ocaso y margen de luz, tramos críticos, equipo, avisos oficiales, plan B y
+    tabla de tiempo a la hora de paso. Ruta por `route_id` (tuya, requiere OAuth) o `waypoints` [{lat, lon, nombre?}]. Avisa a la persona de que
+    el enlace es público antes de compartirlo."""
+    body = {"ruta_id": route_id, "waypoints": waypoints or [], "salida": depart_iso, "modo": mode, "titulo": title, "grupo": group,
+            "plan_b": plan_b, "notas": notes}
+    who = _who(ctx)
+    res = await (_as(who, "POST", "/api/partes", json=body) if who else _call("POST", "/api/partes", json=body))
+    res.get("parte", {}).pop("geometria", None)
+    return res
+
+
+@mcp.tool()
+async def list_trip_briefings(ctx: Context) -> dict:
+    """Tus partes de salida vigentes (enlace, título, fecha, caducidad). Requiere OAuth."""
+    return await _as(_need_who(ctx), "GET", "/api/partes")
+
+
+@mcp.tool()
+async def log_outing(ctx: Context, name: str, start_iso: str, end_iso: str | None = None, route_id: int | None = None,
+                     waypoints: list[dict] | None = None, mode: Literal["foot", "car"] = "foot", rating: int | None = None,
+                     turned_back: bool = False, notes: str | None = None) -> dict:
+    """Apunta una salida en tu DIARIO. Si es en las próximas 72 h (o acaba de empezar) guarda lo que prevé la previsión en cada punto a su hora
+    de paso, para compararlo luego con lo medido (review_outing). `rating` 1 (mala) … 5 (perfecta); `turned_back` si te diste la vuelta.
+    Ruta por `route_id` (list_saved_routes) o `waypoints` [{lat, lon}]. Requiere OAuth."""
+    body = {"nombre": name, "inicio": start_iso, "fin": end_iso, "ruta_id": route_id, "modo": mode, "valoracion": rating,
+            "vuelta": turned_back, "notas": notes, "muestras": [{"lat": w["lat"], "lon": w["lon"]} for w in (waypoints or [])]}
+    return await _as(_need_who(ctx), "POST", "/api/diario", json=body)
+
+
+@mcp.tool()
+async def list_outings(ctx: Context) -> dict:
+    """Tu diario de salidas: nombre, fechas, valoración, si te diste la vuelta y el veredicto del repaso. Requiere OAuth."""
+    return await _as(_need_who(ctx), "GET", "/api/diario")
+
+
+@mcp.tool()
+async def update_outing(ctx: Context, outing_id: int, rating: int | None = None, turned_back: bool | None = None, notes: str | None = None,
+                        end_iso: str | None = None) -> dict:
+    """Valora (1-5), marca si te diste la vuelta, cambia notas o la hora de fin de una salida del diario. Requiere OAuth."""
+    body = {k: v for k, v in {"valoracion": rating, "vuelta": turned_back, "notas": notes, "fin": end_iso}.items() if v is not None}
+    return await _as(_need_who(ctx), "PATCH", f"/api/diario/{outing_id}", json=body)
+
+
+@mcp.tool()
+async def review_outing(ctx: Context, outing_id: int) -> dict:
+    """Repaso de una salida: compara lo previsto con lo que midieron las estaciones oficiales y APRS cercanas (≤ 20 km, ±45 min de cada hora
+    de paso) y da un veredicto en una frase. Se guarda. Requiere OAuth."""
+    return await _as(_need_who(ctx), "POST", f"/api/diario/{outing_id}/repaso")
+
+
+@mcp.tool()
+async def delete_outing(ctx: Context, outing_id: int) -> dict:
+    """Borra una salida del diario. Requiere OAuth."""
+    return await _as(_need_who(ctx), "DELETE", f"/api/diario/{outing_id}")
+
+
+@mcp.tool()
+async def my_outdoor_limits(ctx: Context) -> dict:
+    """Tus límites según tu diario: rachas, frío y lluvia previstos con los que disfrutaste (valoración 4-5) o te diste la vuelta (1-2 o vuelta).
+    Orientativo. Requiere OAuth."""
+    return await _as(_need_who(ctx), "GET", "/api/diario/limites")
 
 
 @mcp.tool()

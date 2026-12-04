@@ -40,6 +40,20 @@ def decode_polyline(s: str, precision: int = 6) -> list[tuple[float, float]]:
     return out
 
 
+def gpx_name(text: str) -> str | None:
+    """Nombre del track o de la ruta del GPX (el primero que aparezca), si lo tiene."""
+    try:
+        root = ET.fromstring(text.encode() if isinstance(text, str) else text)
+    except ET.ParseError:
+        return None
+    for el in root.iter():
+        if el.tag.rsplit("}", 1)[-1] in ("trk", "rte"):
+            for ch in el:
+                if ch.tag.rsplit("}", 1)[-1] == "name" and (ch.text or "").strip():
+                    return ch.text.strip()[:80]
+    return None
+
+
 def parse_gpx(text: str, max_points: int = 3000) -> list[tuple[float, float]]:
     root = ET.fromstring(text.encode() if isinstance(text, str) else text)
     pts = []
@@ -281,12 +295,15 @@ async def valhalla_route(waypoints: list[tuple[float, float]], mode: str, client
 
 
 async def plan(client: httpx.AsyncClient, *, waypoints: list[tuple[float, float]] | None, gpx: str | None,
-               mode: str, depart: datetime | None, now: datetime | None = None) -> dict:
+               mode: str, depart: datetime | None, now: datetime | None = None, coords: list | None = None) -> dict:
+    """Con `coords` (traza ya conocida, p. ej. la de una ruta guardada desde un GPX) no se pide la ruta a Valhalla."""
     if mode not in COSTING:
         raise ValueError("Modo no soportado (foot|car)")
     now = now or datetime.now(timezone.utc)
     route_secs = None
-    if gpx:
+    if coords and len(coords) >= 2:
+        coords = [(float(a), float(b)) for a, b in coords]
+    elif gpx:
         coords = parse_gpx(gpx)
     elif waypoints and len(waypoints) >= 2:
         coords, route_secs = await valhalla_route(waypoints, mode, client)
