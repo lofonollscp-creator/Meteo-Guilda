@@ -349,7 +349,8 @@ async def ejecutar(env: Entorno, nombre: str, a: dict) -> dict:
                         prm["kp_min"] = max(1.0, min(9.0, float(a["kp"])))
                     except (TypeError, ValueError) as e:
                         raise ErrorHerramienta("Kp no válido (1-9)") from e
-                al = {"tipo": "hf", "nombre": "HF: " + (f"tormenta geomagnética (Kp ≥ {prm.get('kp_min', 5):g})" if modo == "tormenta" else "buenas condiciones"), "params": prm}
+                nom = ("tormenta geomagnética" + (f" (Kp ≥ {prm['kp_min']:g})" if "kp_min" in prm else "")) if modo == "tormenta" else "buenas condiciones"
+                al = {"tipo": "hf", "nombre": "HF: " + nom, "params": prm}
             else:
                 var = str(a.get("variable") or "")
                 if var not in alertas.VARIABLES_METEO:
