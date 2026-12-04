@@ -212,6 +212,26 @@ async def get_vhf_propagation(lat: float, lon: float) -> dict:
 
 
 @mcp.tool()
+async def mountain_report(lat: float, lon: float, altitude: float | None = None) -> dict:
+    """Parte de montaña EN LA CUMBRE (a `altitude` m; sin ella, la del terreno en el punto): 72 h de temperatura, sensación térmica, isoterma de 0 °C,
+    cota de nieve, nieve nueva y en el suelo, viento y rachas en cresta, nivel por hora (0 bien, 1 precaución, 2 desaconsejado) y sus motivos,
+    resumen por día, mejores franjas de día y peligro de aludes (boletín de AEMET en el Pirineo). Orientativo."""
+    p: dict = {"lat": lat, "lon": lon}
+    if altitude is not None:
+        p["altitud"] = altitude
+    r = await _call("GET", "/api/montana", params=p)
+    r["horas"] = r.get("horas", [])[:24]          # el resumen por día cubre las 72 h
+    return r
+
+
+@mcp.tool()
+async def avalanche_bulletin(lat: float, lon: float) -> dict:
+    """Boletín de peligro de aludes para un punto: zona (Pirineo catalán o navarro-aragonés), nivel europeo 1-5 leído del boletín de AEMET,
+    texto y enlaces a los boletines oficiales. Fuera del Pirineo, solo los enlaces."""
+    return await _call("GET", "/api/montana/aludes", params={"lat": lat, "lon": lon})
+
+
+@mcp.tool()
 async def energy_best_hours(lat: float, lon: float, kwp: float = 0, tilt: float = 30, orientation: float = 180, load_kwh: float = 2, hours: int = 2) -> dict:
     """Mejores horas para gastar `load_kwh` kWh en `hours` horas seguidas (lavadora, coche, bomba de calor) en las próximas 36 h: coste con el precio
     horario de la luz (PVPC, solo España) y % que cubren las placas solares (kwp; tilt = inclinación; orientation en grados de brújula, 180 = sur).
@@ -642,7 +662,7 @@ async def list_alerts(ctx: Context) -> dict:
 
 
 @mcp.tool()
-async def create_alert(ctx: Context, tipo: Literal["tropo", "hf", "satelite", "meteo", "ruta", "parte", "actividad", "mar", "es", "energia"], params: dict,
+async def create_alert(ctx: Context, tipo: Literal["tropo", "hf", "satelite", "meteo", "ruta", "parte", "actividad", "mar", "es", "energia", "montana"], params: dict,
                        nombre: str | None = None) -> dict:
     """Crea una alerta que te llega como notificación push a tus dispositivos (actívalas antes en la web, Ajustes → Avisos). `params` según `tipo`:
     tropo {lat, lon, nombre?, nivel: "super-refracción"|"conducto"} ·
@@ -652,7 +672,8 @@ async def create_alert(ctx: Context, tipo: Literal["tropo", "hf", "satelite", "m
     calor °C; nieve cm en 24 h; aviso: nivel 1-3)} · ruta {ruta_id (de list_saved_routes), variable, umbral} · parte {lat, lon, nombre?, hora (0-23)} ·
     actividad {actividad_id (de my_activities, con lugar)} · mar {lat, lon, nombre?, actividad: baño|kayak|paddle|vela|surf|pesca, orientacion_mar?} ·
     es {lat, lon, nombre?, banda: "6m"|"4m"|"2m"} (esporádica E en el salto desde ese QTH, con spots de PSKReporter; como mucho cada 3 h) ·
-    energia {lat, lon, nombre?, kwp, inclinacion, orientacion (180 = sur), consumo_kwh, duracion_h, hora (0-23)} (la mejor franja de mañana, una vez al día).
+    energia {lat, lon, nombre?, kwp, inclinacion, orientacion (180 = sur), consumo_kwh, duracion_h, hora (0-23)} (la mejor franja de mañana, una vez al día) ·
+    montana {lat, lon, nombre?, altitud?, variable: nieve|cota|viento|aludes, umbral (cm en 24 h | m, salta si la cota BAJA hasta él | km/h | nivel 1-5)}.
     Cada alerta avisa como mucho una vez al día (los satélites, una por paso). Requiere OAuth."""
     return await _as(_need_who(ctx), "POST", "/api/alertas", json={"tipo": tipo, "params": params, "nombre": nombre})
 

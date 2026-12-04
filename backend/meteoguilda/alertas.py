@@ -58,6 +58,7 @@ TIPOS = {
     "mar": "Buen mar para una actividad",
     "es": "Esporádica E abierta para ti (VHF)",
     "energia": "Mejores horas de luz y sol para mañana",
+    "montana": "Nieve, cota, viento o aludes en una cumbre",
 }
 
 
@@ -128,12 +129,18 @@ class EnergiaP(_Lugar):
     hora: int = Field(21, ge=0, le=23)                    # hora local a partir de la que manda la mejor franja de mañana (una vez al día)
 
 
-MODELOS = {"tropo": TropoP, "hf": HfP, "satelite": SateliteP, "meteo": MeteoP, "ruta": RutaP, "parte": ParteP, "actividad": ActividadP, "mar": MarP, "es": EsP, "energia": EnergiaP}
+class MontanaP(_Lugar):
+    altitud: float | None = Field(None, ge=0, le=9000)   # de la cumbre; sin ella, la del terreno
+    variable: Literal["nieve", "cota", "viento", "aludes"] = "nieve"
+    umbral: float = 10                                   # nieve: cm en 24 h · cota: m (avisa si BAJA hasta ahí) · viento: racha km/h · aludes: nivel 1-5
+
+
+MODELOS = {"tropo": TropoP, "hf": HfP, "satelite": SateliteP, "meteo": MeteoP, "ruta": RutaP, "parte": ParteP, "actividad": ActividadP, "mar": MarP, "es": EsP, "energia": EnergiaP, "montana": MontanaP}
 VENTANA_ACTIVIDAD_H = 36
 
 
 class AlertaIn(BaseModel):
-    tipo: Literal["tropo", "hf", "satelite", "meteo", "ruta", "parte", "actividad", "mar", "es", "energia"]
+    tipo: Literal["tropo", "hf", "satelite", "meteo", "ruta", "parte", "actividad", "mar", "es", "energia", "montana"]
     nombre: str | None = Field(None, max_length=80)
     params: dict = Field(default_factory=dict)
 
@@ -235,7 +242,8 @@ class Fuentes:
     avisos: Callable[[], Awaitable[list[dict] | None]]
     ensemble: Callable[[float, float], Awaitable[dict | None]] | None = None
     es: Callable[[str], Awaitable[dict]] | None = None
-    energia: Callable[[float, float, float, float, float], Awaitable[dict]] | None = None   # sol y PVPC (energia.datos): lat, lon, kwp, inclinación, orientación          # recepciones de PSKReporter por banda (es_vhf.spots, compartidas)
+    energia: Callable[[float, float, float, float, float], Awaitable[dict]] | None = None
+    montana: Callable[[float, float, float | None], Awaitable[dict]] | None = None   # parte de montaña (montana.parte): lat, lon, altitud   # sol y PVPC (energia.datos): lat, lon, kwp, inclinación, orientación          # recepciones de PSKReporter por banda (es_vhf.spots, compartidas)
 
 
 class _Memo:
@@ -368,6 +376,38 @@ async def evaluar(a: dict, memo: _Memo, p: dict, ahora: datetime, sub: str | Non
         franja = ahora.astimezone(_zona(p)).hour // 3                # como mucho un aviso cada 3 h por alerta
         return [{"clave": f"es:{aid}:{dia}:{franja}", "titulo": f"Se abre {banda} por esporádica E{hacia}{lugar}", "cuerpo": r["frase"],
                  "url": "/#/radio", "cuando": ahora, "valor": r["spots_es"]}]
+    if t == "montana":
+        if memo.f.montana is None:
+            return []
+        r = await memo.get("montana", q["lat"], q["lon"], q.get("altitud"))
+        hs, v, u = (r.get("horas") or [])[:24], q["variable"], q["umbral"]
+        alt = f" ({r['altitud_m']} m)" if r.get("altitud_m") is not None else ""
+        if v == "nieve":
+            val = round(sum(x["nieve_cm"] or 0 for x in hs), 1)
+            if val < u:
+                return []
+            titulo, cuerpo = f"Nieve en la montaña{lugar}", f"~{val:g} cm de nieve nueva en las próximas 24 h{alt} (tu umbral: {u:g} cm)."
+        elif v == "cota":
+            cotas = [x for x in hs if x["cota_nieve_m"] is not None]
+            if not cotas or min(x["cota_nieve_m"] for x in cotas) > u:
+                return []
+            x = min(cotas, key=lambda c: c["cota_nieve_m"])
+            val = x["cota_nieve_m"]
+            titulo, cuerpo = f"Cota de nieve baja{lugar}", f"Cota de nieve hasta ~{val} m hacia las {x['hora'][11:16]} (tu umbral: {u:g} m)."
+        elif v == "viento":
+            rs = [x for x in hs if x["racha_kmh"] is not None]
+            if not rs or max(x["racha_kmh"] for x in rs) < u:
+                return []
+            x = max(rs, key=lambda c: c["racha_kmh"])
+            val = x["racha_kmh"]
+            titulo, cuerpo = f"Viento fuerte en la cumbre{lugar}", f"Rachas de {val} km/h del {x['viento_dir'] or '—'} hacia las {x['hora'][11:16]}{alt} (tu umbral: {u:g} km/h)."
+        else:
+            al = r.get("aludes") or {}
+            val = al.get("nivel")
+            if not val or val < u:
+                return []
+            titulo, cuerpo = f"Peligro de aludes {val} – {al.get('nivel_texto')}{lugar}", f"Boletín de AEMET ({al.get('zona')}): nivel {val}. Léelo entero antes de salir."
+        return [{"clave": f"montana:{aid}:{dia}", "titulo": titulo, "cuerpo": cuerpo, "url": "/#/forecast", "cuando": ahora, "valor": val}]
     if t == "energia":
         if memo.f.energia is None or ahora.astimezone(_zona(p)).hour < q["hora"]:
             return []
@@ -603,6 +643,8 @@ def catalogo() -> dict:
                            "parte": "lat, lon, nombre?, hora (0-23, hora local a partir de la que se manda; una vez al día)",
                            "mar": "lat, lon, nombre?, actividad (baño | kayak | paddle | vela | surf | pesca), orientacion_mar? (grados hacia el mar): "
                                   "avisa una vez por franja buena de día que empiece en las próximas 24 h",
+                           "montana": "lat, lon, nombre?, altitud? (de la cumbre), variable (nieve: cm en 24 h | cota: m, avisa si la cota de nieve baja "
+                                      "hasta ahí | viento: racha km/h | aludes: nivel 1-5 del boletín de AEMET, Pirineo), umbral; una vez al día",
                            "energia": "lat, lon, nombre?, kwp (0 = sin placas), inclinacion, orientacion (180 = sur), consumo_kwh, duracion_h, hora (0-23): "
                                       "una vez al día, a partir de esa hora, la mejor franja de mañana (PVPC y sol)",
                            "es": "lat, lon, nombre?, banda (6m | 4m | 2m): avisa (como mucho cada 3 h) cuando PSKReporter ve esporádica E en el salto desde tu QTH",

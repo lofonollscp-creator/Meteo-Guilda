@@ -60,6 +60,9 @@ CATALOGO: dict[str, tuple[str, str]] = {
                    "(HF, VHF, satélites y tiempo para la antena), temperatura en la cumbre, repetidores, reglas y material. Con buscar=sí, lista las cumbres "
                    "y parques cercanos.", "ref, lugar, programa (sota|pota|todos), buscar (sí/no)"),
     "propagacion": ("Previsión de propagación troposférica VHF/UHF (gradiente de refractividad, 72 h) en un lugar.", "lugar"),
+    "montana": ("Parte de montaña EN LA CUMBRE (a su altitud): temperatura y sensación, isoterma de 0 °C y cota de nieve, nieve nueva, viento y rachas "
+                "en cresta, nivel por hora y mejores franjas de día en 72 h, y peligro de aludes (boletín de AEMET en el Pirineo). Si sabes la altitud de la "
+                "cumbre, pásala.", "lugar (cumbre o refugio), altitud (m, opcional)"),
     "energia": ("¿Cuándo pongo la lavadora / cargo el coche? Mejores horas en 36 h para gastar X kWh en N horas seguidas: coste con el precio "
                 "horario de la luz (PVPC, solo España) y lo que cubren sus placas solares (las guardadas en su cuenta o kwp, inclinacion, orientacion "
                 "que diga ahora; 180 = sur). Con accion=guardar, guarda sus placas.",
@@ -98,8 +101,9 @@ CATALOGO: dict[str, tuple[str, str]] = {
                      "(modo mejora|tormenta, kp para tormenta, o modo banda con banda 160m…10m y lugar: avisa cuando esa banda se abre allí) o buen mar "
                      "(tipo mar con lugar costero y actividad baño|kayak|paddle|vela|surf|pesca: avisa cuando se abre una franja buena de día en 24 h) "
                      "o esporádica E (tipo es con lugar = su QTH y banda 6m|4m|2m: avisa cuando PSKReporter ve una nube de Es en el salto desde allí) "
-                     "o energía (tipo energia con lugar, kwp, consumo_kwh, duracion_h: cada noche, la mejor franja de luz y sol de mañana).",
-                     "tipo (meteo|hf|mar|es|energia), lugar, kwp, consumo_kwh, duracion_h, variable, umbral, modo, banda, kp, actividad"),
+                     "o energía (tipo energia con lugar, kwp, consumo_kwh, duracion_h: cada noche, la mejor franja de luz y sol de mañana) "
+                     "o montaña (tipo montana con lugar = cumbre, altitud, variable nieve|cota|viento|aludes y umbral en cm, m, km/h o nivel 1-5).",
+                     "tipo (meteo|hf|mar|es|energia|montana), lugar, altitud, kwp, consumo_kwh, duracion_h, variable, umbral, modo, banda, kp, actividad"),
     "conversaciones": ("Busca en las conversaciones anteriores que la persona guardó en su cuenta (título y fragmentos) para retomar lo que se habló "
                        "(«lo que hablamos de la ruta del sábado»). Solo si ella se refiere a algo hablado antes.", "consulta (palabras clave)"),
 }
@@ -190,6 +194,14 @@ async def _api(env: Entorno, method: str, path: str, cuenta: bool = False, **kw)
             det = r.text
         raise ErrorHerramienta(f"{r.status_code}: {det}")
     return r.json()
+
+
+def _num_es(v: Any) -> float:
+    """«1.500 m», «2,5», «3010 m» → número (el punto de miles español no es decimal)."""
+    s = re.sub(r"[^\d.,-]", "", str(v))
+    if re.fullmatch(r"\d{1,3}(\.\d{3})+", s):
+        s = s.replace(".", "")
+    return float(s.replace(",", "."))
 
 
 async def resolver(env: Entorno, q: Any) -> dict:
@@ -607,6 +619,26 @@ async def ejecutar(env: Entorno, nombre: str, a: dict) -> dict:
                 out["lugar"] = p["name"]
                 al = {"tipo": "mar", "nombre": f"Buen mar para {mar_parte.ACTIVIDADES[act]['label'].lower()} en {p['name']}"[:80],
                       "params": {"lat": round(p["lat"], 4), "lon": round(p["lon"], 4), "nombre": p["name"][:80], "actividad": act}}
+            elif tipo == "montana":
+                var = str(a.get("variable") or "nieve").strip().lower()
+                if var not in ("nieve", "cota", "viento", "aludes"):
+                    raise ErrorHerramienta("Variable no válida para montaña: nieve, cota, viento o aludes")
+                try:
+                    umbral = _num_es(a.get("umbral") if a.get("umbral") not in (None, "") else {"nieve": 10, "cota": 1500, "viento": 70, "aludes": 3}[var])
+                except ValueError as e:
+                    raise ErrorHerramienta("Umbral no válido") from e
+                p = await resolver(env, a.get("lugar")) if a.get("lugar") else (env.casa or env.viendo)
+                if not p:
+                    raise ErrorHerramienta("Indica la cumbre o la zona de montaña")
+                out["lugar"] = p["name"]
+                prm = {"lat": round(p["lat"], 4), "lon": round(p["lon"], 4), "nombre": p["name"][:80], "variable": var, "umbral": umbral}
+                if a.get("altitud") not in (None, ""):
+                    try:
+                        prm["altitud"] = _num_es(a["altitud"])
+                    except ValueError as e:
+                        raise ErrorHerramienta("Altitud no válida (en metros)") from e
+                txt = {"nieve": f"Nieve ≥ {umbral:g} cm", "cota": f"Cota de nieve ≤ {umbral:g} m", "viento": f"Rachas ≥ {umbral:g} km/h", "aludes": f"Aludes ≥ {umbral:g}"}[var]
+                al = {"tipo": "montana", "nombre": f"{txt} en {p['name']}"[:80], "params": prm}
             elif tipo == "energia":
                 p = await resolver(env, a.get("lugar")) if a.get("lugar") else (env.casa or env.viendo)
                 if not p:
@@ -676,6 +708,20 @@ async def ejecutar(env: Entorno, nombre: str, a: dict) -> dict:
                 if not r.get("pendiente"):
                     r = {k: r.get(k) for k in ("frase", "hoy", "proximos", "ultimos_30", "mes", "anio", "racha_seca_dias", "normales_mes", "periodo", "nota")}
             return {**out, "ok": True, "resultado": {"lugar": p["name"], **r}}
+        if nombre == "montana":
+            prm = dict(c)
+            if a.get("altitud") not in (None, ""):
+                try:
+                    prm["altitud"] = min(9000.0, max(0.0, _num_es(a["altitud"])))
+                except ValueError as e:
+                    raise ErrorHerramienta("Altitud no válida (en metros)") from e
+            r = await _api(env, "GET", "/api/montana", params=prm)
+            al = r.get("aludes") or {}
+            res = {"lugar": p["name"], "frase": r["frase"], "altitud_m": r["altitud_m"], "altitud_del_modelo": r["altitud_del_modelo"], "dias": r["dias"],
+                   "ventanas": r["ventanas"], "nieve_72h_cm": r["nieve_72h_cm"], "nieve_suelo_cm": r["nieve_suelo_cm"],
+                   "ahora": {k: (r.get("ahora") or {}).get(k) for k in ("temp_c", "sensacion_c", "isoterma_m", "viento_kmh", "racha_kmh", "viento_dir", "nivel", "motivos")},
+                   "aludes": {k: al.get(k) for k in ("zona", "nivel", "nivel_texto", "nota")} | {"texto": (al.get("texto") or "")[:1200] or None}, "nota": r["nota"]}
+            return {**out, "ok": True, "resultado": res}
         if nombre == "energia":
             inst: dict = {}
             for k, lo_, hi_ in (("kwp", 0, 100), ("inclinacion", 0, 90), ("orientacion", 0, 359), ("consumo_kwh", 0.1, 60), ("duracion_h", 1, 8)):
@@ -839,7 +885,7 @@ ETIQUETAS = {"buscar_lugar": "Búsqueda de lugar", "prevision": "Previsión de m
              "satelites": "Pasos de satélite", "astro": "Sol y luna", "portatil": "Operación portátil", "ventanas_radio": "Ventanas de radio",
              "locator": "Locator", "anotar_qso": "Anotar contacto", "probabilidades": "Probabilidades (conjuntos)",
              "proximas_horas": "Próximas 3 horas", "acierto_modelos": "Acierto de los modelos", "cluster_dx": "Clúster DX", "aprs_cerca": "APRS cercano",
-             "planificar_salida": "Planificador de salidas", "parte_salida": "Parte de salida", "reportar": "Enviar observación", "tiempo_evento": "El tiempo a esa hora", "mejor_momento": "Tu mejor momento", "parte_mar": "Parte de mar", "vhf": "VHF ahora", "energia": "Energía en casa", "clima": "¿Es normal?", "activacion": "Activación SOTA/POTA", "diario_salidas": "Diario de salidas", "crear_alerta": "Crear alerta", "avisar_paso": "Aviso de paso", "recordar": "Recordar preferencia", "guardar_lugar": "Guardar lugar", "usar_como_mi_ubicacion": "Mi ubicación"}
+             "planificar_salida": "Planificador de salidas", "parte_salida": "Parte de salida", "reportar": "Enviar observación", "tiempo_evento": "El tiempo a esa hora", "mejor_momento": "Tu mejor momento", "parte_mar": "Parte de mar", "vhf": "VHF ahora", "energia": "Energía en casa", "montana": "Parte de montaña", "clima": "¿Es normal?", "activacion": "Activación SOTA/POTA", "diario_salidas": "Diario de salidas", "crear_alerta": "Crear alerta", "avisar_paso": "Aviso de paso", "recordar": "Recordar preferencia", "guardar_lugar": "Guardar lugar", "usar_como_mi_ubicacion": "Mi ubicación"}
 
 
 def resumen_uso(res: list[dict]) -> list[dict]:
