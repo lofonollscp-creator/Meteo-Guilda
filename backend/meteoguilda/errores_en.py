@@ -68,6 +68,10 @@ EXACTO: dict[str, str] = {
     "No existe esa ruta guardada": "That saved route does not exist",
     "No existe ese aviso": "That notification does not exist",
     "Repetidor no encontrado": "Repeater not found",
+    "Este repetidor no está en BrandMeister": "This repeater is not on BrandMeister",
+    "BrandMeister no responde ahora": "BrandMeister is not responding right now",
+    "Zona demasiado grande: acerca el mapa (máx. 6°)": "Area too large: zoom in on the map (max. 6°)",
+    "La distancia tiene que estar entre 50 m y 200 km": "The distance must be between 50 m and 200 km",
     # conflictos y límites
     "Demasiados avisos pendientes": "Too many pending notifications",
     "La memoria está desactivada: actívala en Ajustes → Privacidad y memoria": "Memory is turned off: enable it in Settings → Privacy and memory",
