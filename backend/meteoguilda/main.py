@@ -43,7 +43,7 @@ from . import cuota as cuota_mod
 from .cuota import cuota as cuota_om, hook_antes as _cuota_antes, hook_despues as _cuota_despues
 from . import seguridad
 from . import errores_en, textos_en
-from . import assistant_tools, account, activities, airq, auth, oauth, sources, ai, astro, db, geocode, logbook, openmeteo, portable, qc, luz_historico, radio, radio_calc, radio_dmr, repeater_sources, routing, satellites, store
+from . import assistant_tools, account, activities, airq, auth, oauth, sources, ai, astro, db, geocode, logbook, openmeteo, portable, qc, luz_historico, radio, radio_calc, radio_dmr, radiodifusion, repeater_sources, routing, satellites, store
 from .places import BY_SLUG, PLACES, Place
 
 log = logging.getLogger("api")
@@ -279,6 +279,12 @@ async def repeaters_loop(http: httpx.AsyncClient):
                 log.info("coberturas calculadas: %s", n)
         except Exception as e:  # noqa: BLE001
             log.warning("coberturas: %s", e)
+        try:
+            n = await radiodifusion.rellenar(http)
+            if n:
+                log.info("coberturas FM/DAB+: %s", n)
+        except Exception as e:  # noqa: BLE001
+            log.warning("coberturas FM/DAB+: %s", e)
         await asyncio.sleep(3600)
 
 
@@ -389,6 +395,7 @@ app.include_router(clima.router)
 app.include_router(es_vhf.router)
 app.include_router(energia_mod.router)
 app.include_router(luz_historico.router)
+app.include_router(radiodifusion.router)
 app.include_router(consumo_luz_mod.router)
 app.include_router(montana_mod.router)
 app.include_router(reportes.router)

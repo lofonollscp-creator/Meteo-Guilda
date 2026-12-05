@@ -356,6 +356,26 @@ async def repeater_coverage_map(south: float, west: float, north: float, east: f
 
 
 @mcp.tool()
+async def broadcast_radio_at(lat: float, lon: float, mhz: float | None = None) -> dict:
+    """Radio FM en un punto (España y Francia): qué emisoras se oyen según la cobertura estimada de cada centro emisor, los centros
+    cercanos y, con mhz, quién emite en esa frecuencia por la zona. España con frecuencia, red y potencia; Francia solo sitios (ANFR)."""
+    return await _call("GET", "/api/radiodifusion/punto", params={"lat": lat, "lon": lon, "mhz": mhz})
+
+
+@mcp.tool()
+async def broadcast_radio_map(south: float, west: float, north: float, east: float, kind: Literal["fm", "dab", "todos"] = "fm") -> dict:
+    """Mapa de centros emisores de radio FM o DAB+ en una zona (máx. 6°) con su cobertura estimada [[lat, lon], …]."""
+    return await _call("GET", "/api/radiodifusion/mapa", params={"bbox": f"{south},{west},{north},{east}", "tipo": kind})
+
+
+@mcp.tool()
+async def dab_blocks(lat: float, lon: float) -> dict:
+    """Radio digital DAB+ en un punto: bloques de las redes estatales españolas (FU-E y MF-I/MF-II de la provincia o isla, con MHz)
+    o centros DAB+ cercanos en Francia."""
+    return await _call("GET", "/api/radiodifusion/dab", params={"lat": lat, "lon": lon})
+
+
+@mcp.tool()
 async def brandmeister_status(repeater_id: int) -> dict:
     """Estado de un repetidor DMR (id de Radio Guilda) en BrandMeister: conectado o no, último contacto, máster y grupos de habla estáticos."""
     return await _call("GET", f"/api/repeaters/{repeater_id}/brandmeister")

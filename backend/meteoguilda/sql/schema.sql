@@ -287,3 +287,11 @@ CREATE TABLE IF NOT EXISTS energia_aparatos (
 CREATE TABLE IF NOT EXISTS clima_normales (
   lat REAL NOT NULL, lon REAL NOT NULL, datos JSONB NOT NULL, creada TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (lat, lon)
 );
+
+-- Radio FM / DAB+: cobertura estimada de cada centro emisor (radiodifusion.py; id del sitio de data/radiodifusion.json)
+CREATE TABLE IF NOT EXISTS radiodifusion_cobertura (
+  sitio         TEXT PRIMARY KEY,
+  anillo        JSONB NOT NULL,          -- [[lat, lon], …]
+  radio_km      REAL,
+  calculada_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
