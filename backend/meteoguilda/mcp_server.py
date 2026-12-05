@@ -994,6 +994,21 @@ async def model_accuracy(lat: float, lon: float, days: int = 30) -> dict:
 
 
 @mcp.tool()
+async def forecast_reliability(lat: float, lon: float) -> dict:
+    """Cuánto fiarse de la previsión de Guilda cerca del punto (lugar verificado a ≤ 60 km, últimos 30 días, a 24 h, frente a estaciones oficiales):
+    error típico de temperatura (°C) y viento (km/h), % de horas en que acierta si llueve o no, mejora frente a la media simple de los modelos,
+    mejor modelo por variable, puntuación de la probabilidad de lluvia y los pesos de viento y lluvia aprendidos allí."""
+    return await _call("GET", "/api/fiabilidad", params={"lat": lat, "lon": lon})
+
+
+@mcp.tool()
+async def official_forecast(lat: float, lon: float) -> dict:
+    """Previsión oficial de AEMET del municipio más cercano (≤ 15 km, España): 7 días con mínima, máxima, probabilidad de lluvia (día y tramos
+    de 6 h), cielo, viento, racha y cota de nieve, y día a día si coincide con la de Guilda (±2 °C y lo mismo sobre si lloverá)."""
+    return await _call("GET", "/api/oficial/aemet", params={"lat": lat, "lon": lon})
+
+
+@mcp.tool()
 async def model_verification_report(ctx: Context, month: str | None = None) -> dict:
     """Informe mensual «Quién acierta más» (`month` = AAAA-MM; por defecto el mes en curso): por cada lugar principal y cada lugar extra tuyo, ranking de
     modelos por error medio de la temperatura a 24 y 12 h, sesgo, % de aciertos a ±2 °C, el ganador y su error del mes anterior; y un ranking general.

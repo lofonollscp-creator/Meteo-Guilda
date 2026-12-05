@@ -196,7 +196,7 @@ def test_prediccion_oficial_sin_clave_se_lo_dice_al_modelo(cli, monkeypatch):  #
         return "No hay predicción oficial."
     monkeypatch.setattr(ai, "complete", comp)
     d = cli.post("/api/assistant", json={"messages": [{"role": "user", "content": "¿qué dice el Meteocat de Vielha?"}]}).json()
-    assert d["herramientas"][0]["nombre"] == "prediccion_oficial" and d["herramientas"][0]["etiqueta"] == "Predicción oficial (Meteocat)"
+    assert d["herramientas"][0]["nombre"] == "prediccion_oficial" and d["herramientas"][0]["etiqueta"] == "Predicción oficial"
     assert "usa la de los modelos" in vistos[1][-1]["content"]
 
 

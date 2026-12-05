@@ -15,7 +15,7 @@ const saveFavs = () => { LS.set("mg-favs", favs); pushSettings(); };
 const favKey = (lat, lon) => slug(lat, lon);
 const findFav = (lat, lon) => favs.find((f) => f.key === favKey(lat, lon));
 const MODEL_NAMES = { ecmwf_ifs025: "ECMWF IFS", ecmwf_aifs025_single: "ECMWF AIFS (IA)", icon_seamless: "DWD ICON", gfs_seamless: "NOAA GFS", meteofrance_seamless: "Météo-France",
-  gem_seamless: "ECCC GEM", ukmo_seamless: "UK Met Office", knmi_seamless: "KNMI", dmi_seamless: "DMI", metno_seamless: "MET Noruega", meteoswiss_icon_seamless: "MeteoSwiss", italia_meteo_arpae_icon_2i: "ARPAE (Italia)", jma_seamless: "JMA" };
+  gem_seamless: "ECCC GEM", ukmo_seamless: "UK Met Office", knmi_seamless: "KNMI", dmi_seamless: "DMI", metno_seamless: "MET Noruega", meteoswiss_icon_seamless: "MeteoSwiss", italia_meteo_arpae_icon_2i: "ARPAE (Italia)", jma_seamless: "JMA", ecmwf_ifs: "ECMWF IFS 9 km", ncep_aigfs025: "NOAA AIGFS (IA)", cma_grapes_global: "CMA (China)" };
 // Orden de «Mis lugares»: manual (el que dejas con ↑↓), A–Z, más cálido ahora o más cerca de tu QTH. Los fijados van siempre arriba.
 const SORTS = [["manual", "Mi orden"], ["az", "A–Z"], ["temp", "Más cálido"], ["cerca", "Más cerca"]];
 let favSort = LS.get("mg-favsort", "manual"), favEdit = false;

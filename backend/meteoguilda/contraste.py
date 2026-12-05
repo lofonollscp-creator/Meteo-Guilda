@@ -42,12 +42,61 @@ def contrastar(ctx: dict) -> dict | None:
     return {"estaciones": len(cerca), "fuentes": fuentes, "temp": temp, "viento": viento, "acuerdo": acuerdo, "nota": txt}
 
 
+# Ajuste de las primeras horas con lo medido ahora (temperatura): la diferencia entre estaciones y modelos se suma y se va apagando
+AJUSTE_SEMIVIDA_H = 2.0     # a las 2 h queda la mitad, a las 6 h un octavo
+AJUSTE_MAX_C = 3.0          # diferencias mayores suelen ser cosa de la estación (altitud, exposición), no del modelo
+AJUSTE_MIN_C = 0.5
+AJUSTE_DISPERSION_MAX_C = 2.0   # las estaciones tienen que estar de acuerdo entre ellas
+
+
+def ajustar_primeras_horas(ctx: dict, c: dict) -> dict | None:
+    """Corrige la temperatura media de los primeros tramos con la diferencia estaciones − modelos, que se apaga con el tiempo (semivida
+    AJUSTE_SEMIVIDA_H, desde la mitad de cada tramo). Solo con ≥ 2 estaciones que coinciden entre sí y una diferencia entre AJUSTE_MIN_C y
+    AJUSTE_MAX_C. Devuelve lo aplicado o None."""
+    t = c.get("temp")
+    if not t or t["n"] < 2 or not AJUSTE_MIN_C <= abs(t["dif"]) <= AJUSTE_MAX_C:
+        return None
+    cerca = [s["temp_c"] for s in (ctx.get("estaciones_cercanas") or []) if (s.get("dist_km") or 0) <= RADIO_KM and s.get("temp_c") is not None]
+    if len(cerca) < 2 or max(cerca) - min(cerca) > AJUSTE_DISPERSION_MAX_C:
+        return None
+    tramos = ctx.get("tramos") or []
+    paso = 3.0
+    if len(tramos) >= 2:
+        try:
+            from datetime import datetime
+            paso = max(1.0, (datetime.fromisoformat(tramos[1]["time"]) - datetime.fromisoformat(tramos[0]["time"])).total_seconds() / 3600)
+        except (KeyError, ValueError):
+            pass
+    hechos = []
+    for i, r in enumerate(tramos):
+        f = 0.5 ** ((i + 0.5) * paso / AJUSTE_SEMIVIDA_H)
+        if f < 0.05:
+            break
+        tc = r.get("temp_c")
+        if not tc or tc.get("mean") is None:
+            continue
+        d = round(t["dif"] * f, 1)
+        if d:
+            tc["mean"] = round(tc["mean"] + d, 1)
+            tc["min"], tc["max"] = min(tc.get("min", tc["mean"]), tc["mean"]), max(tc.get("max", tc["mean"]), tc["mean"])
+            tc["ajuste_obs_c"] = d
+            hechos.append(r["time"])
+    if not hechos:
+        return None
+    return {"dif_c": t["dif"], "tramos": hechos, "semivida_h": AJUSTE_SEMIVIDA_H,
+            "nota": f"Temperatura de las primeras horas ajustada a lo que miden ahora {t['n']} estaciones cercanas ({t['dif']:+.1f} °C, el ajuste se apaga en unas horas)."}
+
+
 def aplicar(ctx: dict) -> dict:
-    """Añade `contraste` al contexto y rebaja la confianza de las primeras horas si las estaciones no encajan con los modelos."""
+    """Añade `contraste` al contexto, ajusta la temperatura de las primeras horas a lo medido y rebaja su confianza si las estaciones no
+    encajan con los modelos."""
     c = contrastar(ctx)
     if not c:
         return ctx
     ctx["contraste"] = c
+    aj = ajustar_primeras_horas(ctx, c)
+    if aj:
+        c["ajuste"] = aj
     if c["acuerdo"] != "alto":
         baja = {"alta": "media", "media": "baja"} if c["acuerdo"] == "medio" else {"alta": "baja", "media": "baja"}
         for r in ctx["tramos"][:3]:

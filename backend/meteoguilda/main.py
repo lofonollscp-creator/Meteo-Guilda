@@ -25,6 +25,7 @@ from pydantic import BaseModel, Field
 from . import ventanas as ventanas_mod
 from . import avisos as avisos_mod
 from . import meteocat
+from . import aemet_prevision
 from . import verif
 from . import postproceso
 from . import reputacion
@@ -89,9 +90,12 @@ async def get_summary(http: httpx.AsyncClient, lat: float, lon: float, force: bo
             # MG_PONDERAR=1 sin postproceso conserva la ponderación antigua
             est = await asyncio.to_thread(postproceso.estado, slug) if slug else None
             pesos = (est or {}).get("pesos") or (await asyncio.to_thread(verif.pesos, slug) if slug else None)
-            summary = openmeteo.summarize(postproceso.corregir(raw, est), pesos=pesos)
+            pv = await asyncio.to_thread(postproceso.pesos_variables, slug) if slug else None
+            summary = openmeteo.summarize(postproceso.corregir(raw, est), pesos=pesos, pesos_var=postproceso.para_resumen(pv))
             if est or slug:
                 summary["postproceso"] = postproceso.resumen(est) or postproceso.resumen_pausa(slug)
+            if pv:
+                summary["postproceso_variables"] = postproceso.resumen_variables(pv)
             if slug:                  # lugares principales: guarda lo previsto (crudo) para verificarlo luego (ver verif.py)
                 await asyncio.to_thread(verif.registrar, raw, slug)
                 await asyncio.to_thread(ensemble_mod.registrar, slug, lat, lon)
@@ -142,12 +146,52 @@ async def build_forecast(http: httpx.AsyncClient, lat: float, lon: float, force:
             return hit[1]
         summary = await get_summary(http, lat, lon, force)
         ctx = ai.build_context(summary, await nearby_stations(lat, lon, limit_n=12, http=http))
+        await _asertividad(ctx, lat, lon)
         out = {"pronostico": ai.rules_forecast(ctx).model_dump(), "origen": "reglas", "modelo_ia": None, "datos": ctx,
                "generado": int(time.time())}
         _forecasts[k] = (time.time(), out)
         if len(_forecasts) > 500:
             _forecasts.pop(next(iter(_forecasts)))
         return out
+
+
+def _fiabilidad_sync(lat: float, lon: float) -> dict | None:
+    lv = verif.lugar_verificado(lat, lon)
+    if not lv:
+        return None
+    f = verif.fiabilidad(lv[0])
+    if not f:
+        return None
+    return {**f, "lugar": lv[1], "distancia_km": lv[2], "frase": verif.frase_fiabilidad(f)}
+
+
+def _probabilidades(ens: dict | None) -> dict | None:
+    """Lo esencial de los conjuntos para la IA y la web: probabilidad de lluvia y rachas por días y en las próximas 24 h."""
+    if not ens:
+        return None
+    dias = [{"fecha": d["fecha"], "prob_lluvia_1mm_pct": (d.get("lluvia") or {}).get("p_1"), "prob_lluvia_10mm_pct": (d.get("lluvia") or {}).get("p_10"),
+             "temp_max_p10_c": (d.get("tmax") or {}).get("p10"), "temp_max_p90_c": (d.get("tmax") or {}).get("p90")} for d in ens.get("dias") or []]
+    pasos = [{"time": p["time"], "prob_lluvia_pct": (p.get("lluvia") or {}).get("p_02"), "prob_racha_50_pct": (p.get("racha") or {}).get("p_50")}
+             for p in (ens.get("pasos") or [])[:8]]
+    return {"dias": dias, "proximas_24h": pasos, "miembros": ens.get("miembros")}
+
+
+async def _asertividad(ctx: dict, lat: float, lon: float) -> None:
+    """Añade al contexto cuánto acierta aquí la previsión (verificación) y las probabilidades de los conjuntos si ya están calculadas
+    (no se gasta cuota de Open-Meteo por esto). Nunca lanza."""
+    try:
+        f = await asyncio.to_thread(_fiabilidad_sync, lat, lon)
+        if f:
+            ctx["fiabilidad"] = f
+    except Exception as e:  # noqa: BLE001
+        log.warning("fiabilidad %s,%s: %s", lat, lon, e)
+    hit = ensemble_mod._cache.get((round(lat, 2), round(lon, 2)))
+    p = _probabilidades(hit[1] if hit else None)
+    if p:
+        ctx["probabilidades"] = p
+    of = aemet_prevision.en_cache(lat, lon)
+    if of:
+        ctx["oficial_aemet"] = {"municipio": of["municipio"], "dias": of["dias"][:5], "comparacion": aemet_prevision.comparar(of, ctx.get("dias") or [])}
 
 
 def _cfg_sig(cfg: ai.AIConfig) -> str:
@@ -524,6 +568,41 @@ async def precision(request: Request, lat: float = Query(ge=-90, le=90), lon: fl
         return {"disponible": False, "motivo": "sin_lugar_cercano"}
     modelos = await asyncio.to_thread(verif.precision, cerca.slug, dias)
     return _en(request, {"disponible": bool(modelos), "lugar": cerca.name, "dias": dias, "lead_h": 24, "minimo_n": verif.MIN_N, "modelos": modelos, "nota": nota})
+
+
+@app.get("/api/oficial/aemet")
+async def oficial_ep(request: Request, lat: float = Query(ge=-90, le=90), lon: float = Query(ge=-180, le=180)):
+    """Previsión oficial de AEMET del municipio más cercano (≤ 15 km; 7 días: mínima, máxima, probabilidad de lluvia, cielo, viento, racha
+    y cota de nieve) y, día a día, si coincide con la de Guilda. Solo España; necesita la clave de AEMET del servidor."""
+    limit(request, "point")
+    of = await aemet_prevision.prevision(H(request), lat, lon)
+    if not of:
+        return _en(request, {"disponible": False, "motivo": "Sin previsión oficial de AEMET para este punto ahora (fuera de España, sin municipio cerca o AEMET no responde)."})
+    comp = []
+    try:
+        base = await build_forecast(H(request), lat, lon)
+        comp = aemet_prevision.comparar(of, base["datos"].get("dias") or [])
+    except Exception as e:  # noqa: BLE001
+        log.warning("oficial: comparación %s", e)
+    coinciden = [c["coinciden"] for c in comp]
+    return _en(request, {"disponible": True, **of, "comparacion": comp,
+                         "coinciden_dias": sum(coinciden), "dias_comparados": len(coinciden),
+                         "nota": "Previsión oficial de AEMET (OpenData). Coinciden = máxima y mínima a ±2 °C y los dos dicen lo mismo sobre si lloverá."})
+
+
+@app.get("/api/fiabilidad")
+async def fiabilidad_ep(request: Request, lat: float = Query(ge=-90, le=90), lon: float = Query(ge=-180, le=180)):
+    """Cuánto acierta la previsión que enseña Guilda cerca de este punto (lugar verificado a ≤ 60 km, 30 días, a 24 h): error típico de
+    temperatura y viento, % de aciertos de si llueve o no, mejora frente a la media simple, mejor modelo por variable y una frase.
+    También los pesos de viento y lluvia aprendidos allí y los modelos duplicados que se han quitado."""
+    limit(request, "point")
+    f = await asyncio.to_thread(_fiabilidad_sync, lat, lon)
+    if not f:
+        return _en(request, {"disponible": False, "motivo": "Aún no hay un lugar verificado cerca con datos suficientes."})
+    lv = verif.lugar_verificado(lat, lon)
+    pv = await asyncio.to_thread(postproceso.pesos_variables, lv[0]) if lv else None
+    return _en(request, {"disponible": True, **f, "pesos_viento_lluvia": postproceso.resumen_variables(pv),
+                         "nota": "Previsión de Guilda a 24 h frente a estaciones oficiales de altitud parecida (AEMET, XEMA y METAR) a ≤ 25 km del lugar verificado."})
 
 
 class LugarVerifIn(BaseModel):

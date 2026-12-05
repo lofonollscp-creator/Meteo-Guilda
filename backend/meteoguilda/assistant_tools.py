@@ -31,7 +31,8 @@ CATALOGO: dict[str, tuple[str, str]] = {
     "buscar_lugar": ("Busca pueblos, ciudades o parajes por nombre y devuelve coordenadas.", "consulta"),
     "prevision": ("Previsión de modelos (hasta 5 días, medias y confianza) de un lugar.", "lugar"),
     "avisos": ("Avisos oficiales vigentes (AEMET) en un lugar.", "lugar"),
-    "prediccion_oficial": ("Predicción oficial del Meteocat a 8 días (solo municipios de Cataluña; úsala para contrastar con los modelos, no en cada respuesta: la cuota es limitada).", "lugar"),
+    "prediccion_oficial": ("Predicción oficial: del Meteocat a 8 días en Cataluña y, fuera (o si no hay), la de AEMET del municipio a 7 días comparada con la de Guilda. "
+                           "Úsala para contrastar con los modelos, no en cada respuesta: las cuotas son limitadas.", "lugar"),
     "aire": ("Calidad del aire, UV y polen.", "lugar"),
     "mar": ("Estado del mar: oleaje, periodo, agua (costa).", "lugar"),
     "comparar": ("Compara 2-4 lugares (cifras de 48 h y veredicto).", "lugares (lista de nombres)"),
@@ -92,6 +93,9 @@ CATALOGO: dict[str, tuple[str, str]] = {
     "probabilidades": ("Probabilidades de los conjuntos (122 escenarios de ECMWF, ICON y GEFS): probabilidad de lluvia por día y por tramo de 3 h, "
                        "máximas y mínimas en percentiles y rachas. Úsala para «¿qué probabilidad hay de…?» o cuando haya dudas entre modelos.", "lugar"),
     "proximas_horas": ("Lluvia cada 15 min en las próximas 3 h y si las estaciones cercanas miden lluvia ahora («¿me mojo si salgo ya?»).", "lugar"),
+    "fiabilidad": ("CUÁNTO FIARSE de la previsión aquí: error típico de temperatura y viento y % de aciertos de si llueve o no de la previsión de "
+                   "Guilda (30 días, a 24 h, frente a estaciones oficiales), mejor modelo por variable, y la previsión OFICIAL de AEMET del municipio "
+                   "comparada día a día con la de Guilda. Úsala para dar cifras concretas de confianza.", "lugar"),
     "acierto_modelos": ("Qué modelo acierta más la temperatura en esa zona (últimos 30 días frente a estaciones oficiales) y cuánto mejora la previsión corregida de Guilda.", "lugar"),
     "cluster_dx": ("Spots recientes del clúster DX (quién se oye y dónde).", "banda (20m, 40m…), modo (CW, SSB, FT8…)"),
     "aprs_cerca": ("Estaciones APRS activas cerca de un lugar (móviles, fijas, meteo).", "lugar, km"),
@@ -916,7 +920,11 @@ async def ejecutar(env: Entorno, nombre: str, a: dict) -> dict:
         elif nombre == "prediccion_oficial":
             r = await _api(env, "GET", "/api/oficial", params=c)
             if not r.get("disponible"):
-                r = {"disponible": False, "motivo": r.get("motivo"), "nota": "Sin predicción oficial del Meteocat aquí (fuera de Cataluña, sin cuota o sin servicio); usa la de los modelos y dilo."}
+                a2 = await _api(env, "GET", "/api/oficial/aemet", params=c)
+                if a2.get("disponible"):
+                    r = {"fuente": "AEMET", **{k: a2.get(k) for k in ("municipio", "dias", "comparacion", "coinciden_dias", "dias_comparados", "enlace", "nota")}}
+                else:
+                    r = {"disponible": False, "motivo": r.get("motivo"), "nota": "Sin predicción oficial (Meteocat ni AEMET) aquí ahora; usa la de los modelos y dilo."}
         elif nombre == "aire":
             r = await _api(env, "GET", "/api/air", params=c)
         elif nombre == "mar":
@@ -982,6 +990,17 @@ async def ejecutar(env: Entorno, nombre: str, a: dict) -> dict:
             pp = (f.get("datos") or {}).get("postproceso")
             if pp:
                 r["postproceso"] = {k: pp.get(k) for k in ("aplicado", "pausado", "control")}
+        elif nombre == "fiabilidad":
+            fi, of = await asyncio.gather(_api(env, "GET", "/api/fiabilidad", params=c), _api(env, "GET", "/api/oficial/aemet", params=c), return_exceptions=True)
+            r = {}
+            if not isinstance(fi, Exception):
+                r["fiabilidad"] = {k: fi.get(k) for k in ("disponible", "motivo", "lugar", "distancia_km", "frase", "temperatura", "viento", "lluvia",
+                                                          "mejor_modelo", "probabilidad_lluvia") if k in fi}
+            if not isinstance(of, Exception):
+                r["oficial_aemet"] = ({k: of.get(k) for k in ("municipio", "comparacion", "coinciden_dias", "dias_comparados", "enlace")}
+                                      | {"dias": (of.get("dias") or [])[:5]}) if of.get("disponible") else {"disponible": False, "motivo": of.get("motivo")}
+            if not r:
+                raise ErrorHerramienta("No se ha podido consultar la fiabilidad ahora")
         elif nombre == "aprs_cerca":
             r = await _api(env, "GET", "/api/aprs", params={**c, "km": min(max(float(a.get("km") or 30), 1), 150)})
             r = {"estaciones": [{k: x.get(k) for k in ("indicativo", "tipo", "dist_km", "comentario", "hace_min", "velocidad_kmh", "altitud_m")} for x in (r.get("estaciones") or [])[:12]]}
@@ -1012,13 +1031,13 @@ def respuesta_para_modelo(llamadas: list[dict], res: list[dict], ultima: bool) -
     return "Resultados de las herramientas:\n" + "\n".join(partes) + "\n\n" + fin
 
 
-ETIQUETAS = {"buscar_lugar": "Búsqueda de lugar", "prevision": "Previsión de modelos", "avisos": "Avisos oficiales", "prediccion_oficial": "Predicción oficial (Meteocat)", "aire": "Calidad del aire",
+ETIQUETAS = {"buscar_lugar": "Búsqueda de lugar", "prevision": "Previsión de modelos", "avisos": "Avisos oficiales", "prediccion_oficial": "Predicción oficial", "aire": "Calidad del aire",
              "mar": "Estado del mar", "comparar": "Comparación", "actividad": "Ventanas de actividad", "ruta": "Ruta con meteo",
              "observaciones": "Estaciones cercanas", "propagacion": "Propagación VHF", "condiciones_hf": "Condiciones HF", "repetidores": "Repetidores",
              "satelites": "Pasos de satélite", "astro": "Sol y luna", "portatil": "Operación portátil", "ventanas_radio": "Ventanas de radio",
              "locator": "Locator", "anotar_qso": "Anotar contacto", "probabilidades": "Probabilidades (conjuntos)",
              "proximas_horas": "Próximas 3 horas", "acierto_modelos": "Acierto de los modelos", "cluster_dx": "Clúster DX", "aprs_cerca": "APRS cercano",
-             "planificar_salida": "Planificador de salidas", "parte_salida": "Parte de salida", "reportar": "Enviar observación", "tiempo_evento": "El tiempo a esa hora", "mejor_momento": "Tu mejor momento", "parte_mar": "Parte de mar", "vhf": "VHF ahora", "energia": "Energía en casa", "precio_luz": "Precio de la luz", "consumo_luz": "Consumo de luz", "montana": "Parte de montaña", "clima": "¿Es normal?", "activacion": "Activación SOTA/POTA", "diario_salidas": "Diario de salidas", "crear_alerta": "Crear alerta", "avisar_paso": "Aviso de paso", "recordar": "Recordar preferencia", "guardar_lugar": "Guardar lugar", "usar_como_mi_ubicacion": "Mi ubicación"}
+             "planificar_salida": "Planificador de salidas", "parte_salida": "Parte de salida", "reportar": "Enviar observación", "tiempo_evento": "El tiempo a esa hora", "mejor_momento": "Tu mejor momento", "parte_mar": "Parte de mar", "vhf": "VHF ahora", "energia": "Energía en casa", "precio_luz": "Precio de la luz", "consumo_luz": "Consumo de luz", "montana": "Parte de montaña", "fiabilidad": "Cuánto fiarse", "clima": "¿Es normal?", "activacion": "Activación SOTA/POTA", "diario_salidas": "Diario de salidas", "crear_alerta": "Crear alerta", "avisar_paso": "Aviso de paso", "recordar": "Recordar preferencia", "guardar_lugar": "Guardar lugar", "usar_como_mi_ubicacion": "Mi ubicación"}
 
 
 def resumen_uso(res: list[dict]) -> list[dict]:

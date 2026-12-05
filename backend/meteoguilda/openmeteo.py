@@ -12,14 +12,21 @@ ELEV_URL = "https://api.open-meteo.com/v1/elevation"
 # Previsión puntual: hasta 13 modelos de centros distintos (según la zona) (más modelos = mejor contraste y confianza). Rutas y portátil usan CORE_MODELS
 # (decenas de puntos por petición: se limita para respetar la cuota gratuita de Open-Meteo).
 CORE_MODELS = ["ecmwf_ifs025", "icon_seamless", "gfs_seamless", "meteofrance_seamless"]
-MODELS = CORE_MODELS + ["ecmwf_aifs025_single", "gem_seamless", "ukmo_seamless", "knmi_seamless",
-                        # regionales de alta resolución (solo cubren su zona: fuera dan «sin datos» y no cuentan) y un global más (JMA)
-                        "dmi_seamless", "metno_seamless", "meteoswiss_icon_seamless", "italia_meteo_arpae_icon_2i", "jma_seamless"]
+# ecmwf_ifs (HRES 9 km) va antes que los regionales: fuera de su zona KNMI y DMI devuelven una copia exacta de él y quitar_duplicados se queda
+# con el original. metno_seamless ya no se pide: en toda la península era ECMWF IFS con otro nombre (contaba doble en la media).
+MODELS = CORE_MODELS + ["ecmwf_ifs", "ecmwf_aifs025_single", "ncep_aigfs025", "gem_seamless", "ukmo_seamless",
+                        # regionales de alta resolución (HARMONIE-AROME en el NE peninsular; fuera dan «sin datos» o una copia de ECMWF, que se quita)
+                        "knmi_seamless", "dmi_seamless", "meteoswiss_icon_seamless", "italia_meteo_arpae_icon_2i",
+                        # globales de otros centros (más independencia entre modelos = mejor consenso)
+                        "jma_seamless", "cma_grapes_global"]
+# Modelos que son el mismo modelo a otra resolución: en la media cuentan como uno (su peso se reparte)
+FAMILIAS = {"ecmwf_ifs025": "ecmwf_ifs", "ecmwf_ifs": "ecmwf_ifs"}
 MODEL_LABELS = {"ecmwf_ifs025": "ECMWF IFS", "ecmwf_aifs025_single": "ECMWF AIFS (IA)", "icon_seamless": "DWD ICON",
                 "gfs_seamless": "NOAA GFS", "meteofrance_seamless": "Météo-France (AROME/ARPEGE)", "gem_seamless": "ECCC GEM (Canadá)",
                 "ukmo_seamless": "UK Met Office", "knmi_seamless": "KNMI HARMONIE", "dmi_seamless": "DMI HARMONIE (Dinamarca)",
                 "metno_seamless": "MET Noruega", "meteoswiss_icon_seamless": "MeteoSwiss ICON", "italia_meteo_arpae_icon_2i": "ARPAE ICON 2I (Italia)",
-                "jma_seamless": "JMA (Japón)",
+                "jma_seamless": "JMA (Japón)", "ecmwf_ifs": "ECMWF IFS HRES 9 km", "ncep_aigfs025": "NOAA AIGFS (IA)",
+                "cma_grapes_global": "CMA GRAPES (China)",
                 # no son modelos: la previsión de Guilda (modelos corregidos y ponderados, ver postproceso.py) y la media simple, que se verifican igual
                 "guilda": "Guilda (combinada y corregida)", "media": "Media simple de los modelos",
                 "conjunto": "Conjuntos ECMWF·ICON·GEFS (mediana)"}
@@ -40,13 +47,43 @@ def _params(lat, lon, days: int, models: list[str] = MODELS, extra: str = "") ->
             "models": ",".join(models), "wind_speed_unit": "ms", "forecast_days": days, "timezone": "auto"}
 
 
+def quitar_duplicados(raw: dict, vars_: tuple[str, ...] = ("temperature_2m", "wind_speed_10m")) -> dict:
+    """Quita las columnas de los modelos que son copia exacta de otro (Open-Meteo rellena los regionales con ECMWF fuera de su zona):
+    contarían dos veces en la media. Se queda el primero según MODELS y anota en raw["duplicados"] {copia: original}. Solo series que
+    varían (una serie constante no prueba nada) y con al menos 24 valores en común."""
+    h = raw.get("hourly") or {}
+    nombres = [m for m, _ in _named_cols(h, vars_[0]) if m in MODELS]
+    nombres.sort(key=MODELS.index)
+    dup: dict[str, str] = {}
+
+    def serie(m: str) -> list:
+        return [x for v in vars_ for x in (h.get(f"{v}_{m}") or [])]
+
+    for i, a in enumerate(nombres):
+        if a in dup:
+            continue
+        sa = serie(a)
+        if len({x for x in h.get(f"{vars_[0]}_{a}") or [] if x is not None}) < 3:
+            continue
+        for b in nombres[i + 1:]:
+            if b in dup:
+                continue
+            pares = [(x, y) for x, y in zip(sa, serie(b)) if x is not None and y is not None]
+            if len(pares) >= 24 and all(abs(x - y) < 0.05 for x, y in pares):
+                dup[b] = a
+    if not dup:
+        return raw
+    out = {**raw, "hourly": {k: v for k, v in h.items() if not any(k.endswith("_" + m) for m in dup)}, "duplicados": dup}
+    return out
+
+
 async def fetch(lat: float, lon: float, days: int = 5, client: httpx.AsyncClient | None = None) -> dict:
     own = client is None
     client = client or httpx.AsyncClient(timeout=30)
     try:
         r = await client.get(URL, params=_params(lat, lon, days))
         r.raise_for_status()
-        return r.json()
+        return quitar_duplicados(r.json())
     finally:
         if own:
             await client.aclose()
@@ -140,9 +177,25 @@ def hourly_consensus(data: dict, now: datetime | None = None) -> dict:
     return out
 
 
-def summarize(data: dict, step_h: int = 3, max_steps: int = 40, now: datetime | None = None, pesos: dict[str, float] | None = None) -> dict:
+# variable de Open-Meteo → clave de pesos por variable (postproceso.pesos_variables)
+VAR_PESOS = {"wind_speed_10m": "viento", "wind_gusts_10m": "viento", "precipitation": "lluvia"}
+
+
+def _pesos_de(var: str, nombres: list[str], pesos: dict[str, float] | None, pesos_var: dict[str, dict[str, float]] | None) -> list[float] | None:
+    """Peso de cada modelo en la media de `var`: el aprendido (temperatura: `pesos`; viento y lluvia: `pesos_var`) × el reparto entre los
+    modelos de una misma familia. None si todos pesan igual (media simple)."""
+    base = pesos if var == "temperature_2m" else (pesos_var or {}).get(VAR_PESOS.get(var, ""))
+    fam = [FAMILIAS.get(m, m) for m in nombres]
+    w = [(base or {}).get(m, 1.0) / fam.count(f) for m, f in zip(nombres, fam)]
+    return None if len(set(w)) <= 1 else w
+
+
+def summarize(data: dict, step_h: int = 3, max_steps: int = 40, now: datetime | None = None, pesos: dict[str, float] | None = None,
+              pesos_var: dict[str, dict[str, float]] | None = None) -> dict:
     """Tramos de `step_h` h desde ahora: media entre modelos, rango y confianza.
-    `pesos` (modelo → peso, opcional): la media de la TEMPERATURA pasa a ser ponderada por el acierto histórico local (ver verif.pesos); sin él, media simple."""
+    `pesos` (modelo → peso, opcional): la media de la TEMPERATURA pasa a ser ponderada por el acierto histórico local (ver verif.pesos);
+    `pesos_var` ({"viento"|"lluvia": {modelo: peso}}) hace lo mismo con viento, rachas y lluvia. Los modelos de una misma familia
+    (FAMILIAS) se reparten un solo voto. Sin pesos ni familias repetidas, media simple."""
     k0 = _start_index(data, now)
     h = {k: v[k0:] for k, v in data["hourly"].items()}
     times = h["time"]
@@ -175,8 +228,8 @@ def summarize(data: dict, step_h: int = 3, max_steps: int = 40, now: datetime | 
             spread = max(vals) - min(vals)
             row[var] = {"mean": round(statistics.fmean(vals), 1), "min": round(min(vals), 1),
                         "max": round(max(vals), 1)}
-            if pesos and var == "temperature_2m":
-                w = [pesos.get(m, 1.0) for m in nombres]
+            w = _pesos_de(var, nombres, pesos, pesos_var)
+            if w:
                 row[var]["mean"] = round(sum(v * x for v, x in zip(vals, w)) / sum(w), 1)
                 row[var]["ponderada"] = True
             if var in CONF_VARS:
@@ -190,8 +243,11 @@ def summarize(data: dict, step_h: int = 3, max_steps: int = 40, now: datetime | 
     # solo los modelos que respondieron con datos en esa variable (los regionales no cubren todo el planeta)
     detail = {v: {m: s for m, s in per.items() if any(x is not None for x in s)} for v, per in detail.items()}
     used = sorted({m for per in detail.values() for m in per if m in MODELS}, key=MODELS.index)
-    return {"lat": data.get("latitude"), "lon": data.get("longitude"), "elevation_m": data.get("elevation"),
-            "models": used or CORE_MODELS, "por_modelo": detail, "steps": steps, "utc_offset_s": data.get("utc_offset_seconds", 0)}
+    out = {"lat": data.get("latitude"), "lon": data.get("longitude"), "elevation_m": data.get("elevation"),
+           "models": used or CORE_MODELS, "por_modelo": detail, "steps": steps, "utc_offset_s": data.get("utc_offset_seconds", 0)}
+    if data.get("duplicados"):
+        out["duplicados"] = data["duplicados"]
+    return out
 
 
 def parse_time(s: str) -> datetime:
