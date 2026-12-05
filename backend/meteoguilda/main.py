@@ -43,7 +43,7 @@ from . import cuota as cuota_mod
 from .cuota import cuota as cuota_om, hook_antes as _cuota_antes, hook_despues as _cuota_despues
 from . import seguridad
 from . import errores_en, textos_en
-from . import assistant_tools, account, activities, airq, auth, oauth, sources, ai, astro, db, geocode, logbook, openmeteo, portable, qc, radio, repeater_sources, routing, satellites, store
+from . import assistant_tools, account, activities, airq, auth, oauth, sources, ai, astro, db, geocode, logbook, openmeteo, portable, qc, radio, radio_calc, radio_dmr, repeater_sources, routing, satellites, store
 from .places import BY_SLUG, PLACES, Place
 
 log = logging.getLogger("api")
@@ -52,7 +52,7 @@ SUMMARY_TTL, AI_TTL, REFRESH_COOLDOWN = 2 * 3600, 3 * 3600, 300
 # «point» cubre una docena de llamadas por cada lugar abierto (actividades, aire, mar, avisos, precisión…), casi todas servidas de caché:
 # con 60/h una sola persona se quedaba en 429 a los 5 lugares (registros del 28-nov). Lo que protege Open-Meteo es el freno global de cuota.py.
 LIMITS = {"reverse": (60, 3600), "reporte": (30, 3600), "assistant": (40, 3600), "ai": (60, 3600), "refresh": (20, 3600), "point": (360, 3600), "route": (30, 3600), "search": (120, 600), "ai_route": (10, 3600), "profile": (5, 3600),
-          "coverage": (6, 3600), "sat": (60, 3600), "portable": (60, 3600)}
+          "coverage": (6, 3600), "link": (60, 3600), "sat": (60, 3600), "portable": (60, 3600)}
 
 _summaries: dict[tuple, tuple[float, dict]] = {}
 _forecasts: dict[tuple, tuple[float, dict]] = {}
@@ -265,14 +265,21 @@ async def verif_loop(http: httpx.AsyncClient):
 
 
 async def repeaters_loop(http: httpx.AsyncClient):
-    """Sincroniza repetidores (BrandMeister + HearHam) al arrancar si hace falta y cada 24 h."""
+    """Sincroniza repetidores (BrandMeister + HearHam) al arrancar si hace falta y cada 24 h; cada hora calcula unas pocas coberturas
+    que falten (primero las que se han mirado en el mapa, luego DMR y FM)."""
     while True:
         try:
             if await asyncio.to_thread(repeater_sources.needs_sync):
                 log.info("repetidores: %s", await repeater_sources.sync(http))
         except Exception as e:  # noqa: BLE001
             log.warning("sincronización de repetidores: %s", e)
-        await asyncio.sleep(24 * 3600)
+        try:
+            n = await radio_dmr.rellenar(http)
+            if n:
+                log.info("coberturas calculadas: %s", n)
+        except Exception as e:  # noqa: BLE001
+            log.warning("coberturas: %s", e)
+        await asyncio.sleep(3600)
 
 
 _tropo_cache: dict[tuple, tuple[float, dict]] = {}
@@ -1184,6 +1191,87 @@ async def repeater_coverage_public(request: Request, rep_id: int):
         except httpx.HTTPError as e:
             raise HTTPException(502, f"Servicio de elevaciones no disponible: {e}") from e
     return await asyncio.to_thread(radio.get_repeater, rep_id)
+
+
+@app.get("/api/repeaters/{rep_id}/brandmeister")
+async def repeater_bm(request: Request, rep_id: int):
+    """Estado del repetidor DMR en BrandMeister: conectado o no, último contacto, máster y grupos de habla estáticos por slot con nombre."""
+    limit(request, "point")
+    r = await asyncio.to_thread(radio.get_repeater, rep_id, False)
+    if not r:
+        raise HTTPException(404, "Repetidor no encontrado")
+    if not r["dmr_id"]:
+        raise HTTPException(404, "Este repetidor no está en BrandMeister")
+    out = await radio_dmr.estado_bm(H(request), int(r["dmr_id"]))
+    if not out:
+        raise HTTPException(502, "BrandMeister no responde ahora")
+    return _en(request, {"id": rep_id, **out})
+
+
+@app.get("/api/radio/cobertura")
+async def radio_cobertura(request: Request, bbox: str, modo: str | None = Query("DMR", max_length=10), banda: str | None = Query(None, max_length=6)):
+    """Mapa de coberturas: repetidores de la zona (bbox = sur,oeste,norte,este; máx. 6°) con el polígono de cobertura estimada
+    ([[lat, lon], …]). Los que faltan se ponen a la cola y se calculan en segundo plano (vuelve a pedirlo en un rato)."""
+    limit(request, "point")
+    bb = _bbox(bbox)
+    if bb[2] - bb[0] > 6 or bb[3] - bb[1] > 6:
+        raise HTTPException(422, "Zona demasiado grande: acerca el mapa (máx. 6°)")
+    try:
+        out = await asyncio.to_thread(radio_dmr.mapa, bb, modo, banda)
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(503, "Base de datos no disponible") from e
+    out["en_cola"] = radio_dmr.encolar(out["sin_calcular"][:30])
+    out["sin_calcular"] = len(out["sin_calcular"])
+    return _en(request, out)
+
+
+@app.get("/api/radio/cobertura/punto")
+async def radio_cobertura_punto(request: Request, lat: float = Query(ge=-90, le=90), lon: float = Query(ge=-180, le=180),
+                                modo: str | None = Query("DMR", max_length=10), banda: str | None = Query(None, max_length=6)):
+    """Qué repetidores llegan a este punto según su cobertura estimada (y cuántos cercanos faltan por calcular)."""
+    limit(request, "point")
+    try:
+        out = await asyncio.to_thread(radio_dmr.cubren, lat, lon, modo, banda)
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(503, "Base de datos no disponible") from e
+    radio_dmr.encolar(out.pop("_ids_sin"))
+    return _en(request, out)
+
+
+@app.get("/api/radio/enlace")
+async def radio_enlace(request: Request, lat1: float = Query(ge=-90, le=90), lon1: float = Query(ge=-180, le=180),
+                       lat2: float = Query(ge=-90, le=90), lon2: float = Query(ge=-180, le=180),
+                       h1: float = Query(10, ge=0, le=300), h2: float = Query(1.5, ge=0, le=300), freq_mhz: float = Query(145, ge=1, le=10000),
+                       pot_w: float = Query(5, gt=0, le=1500), gan_tx_dbi: float = Query(2.15, ge=-10, le=30), gan_rx_dbi: float = Query(2.15, ge=-10, le=30),
+                       cables_db: float = Query(0, ge=0, le=30), sens_dbm: float = Query(-118, ge=-140, le=-60)):
+    """Perfil de un enlace punto a punto: terreno con curvatura, línea de vista, 1.ª zona de Fresnel, obstáculo peor, pérdidas y margen
+    del enlace (bueno ≥ 10 dB, justo 0–10, no llega < 0) con una frase. Hasta 200 km."""
+    limit(request, "link")
+    d = sources.haversine(lat1, lon1, lat2, lon2)
+    if d < 0.05 or d > 200:
+        raise HTTPException(422, "La distancia tiene que estar entre 50 m y 200 km")
+    n = max(32, min(150, int(d * 4)))
+    pts = [(lat1 + (lat2 - lat1) * i / (n - 1), lon1 + (lon2 - lon1) * i / (n - 1)) for i in range(n)]
+    try:
+        elev = await openmeteo.elevations(pts, H(request))
+    except httpx.HTTPError as e:
+        raise HTTPException(502, f"Servicio de elevaciones no disponible: {e}") from e
+    p = radio_calc.perfil([d * i / (n - 1) for i in range(n)], [float(e or 0) for e in elev], h1, h2, freq_mhz)
+    b = radio_calc.balance(p, pot_w, gan_tx_dbi, gan_rx_dbi, cables_db, sens_dbm)
+    return _en(request, {**p, **b, "rumbo_grados": round(radio.bearing(lat1, lon1, lat2, lon2)), "freq_mhz": freq_mhz, "h1_m": h1, "h2_m": h2,
+                         "frase": radio_calc.frase_enlace(p, b),
+                         "nota": "Orientativo: relieve DEM ~90 m, sin edificios ni vegetación; la difracción se calcula en el obstáculo peor."})
+
+
+@app.get("/api/radio/calculadora")
+async def radio_calculadora(request: Request, tipo: str = Query(max_length=20)):
+    """Calculadoras de radio: antena (freq_mhz, factor_velocidad), potencia (w o dbm, ganancia_dbi, perdidas_db), cable (cable, metros,
+    freq_mhz, w), roe (roe o w_directa + w_reflejada), horizonte (h1_m, h2_m) y espacio_libre (km, freq_mhz)."""
+    q = {k: v for k, v in request.query_params.items() if k != "tipo"}
+    try:
+        return _en(request, {"tipo": tipo, **radio_calc.calculadora(tipo, q)})
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from e
 
 
 # ---------- satélites, sol/luna, operación portátil ----------

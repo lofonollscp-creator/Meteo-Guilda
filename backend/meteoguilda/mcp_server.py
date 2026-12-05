@@ -335,6 +335,51 @@ async def find_repeaters(lat: float, lon: float, radius_km: float = 60) -> list[
 
 
 @mcp.tool()
+async def repeater_coverage_at(lat: float, lon: float, mode: Literal["DMR", "FM", "D-STAR", "C4FM", "todos"] = "DMR", band: str | None = None) -> dict:
+    """Qué repetidores llegan a este punto según su cobertura estimada por línea de vista sobre el relieve (DMR por defecto)."""
+    return await _call("GET", "/api/radio/cobertura/punto", params={"lat": lat, "lon": lon, "modo": mode, "banda": band})
+
+
+@mcp.tool()
+async def repeater_coverage_map(south: float, west: float, north: float, east: float, mode: Literal["DMR", "FM", "D-STAR", "C4FM", "todos"] = "DMR",
+                                band: str | None = None) -> dict:
+    """Mapa de coberturas de repetidores en una zona (máx. 6°): cada repetidor con su polígono [[lat, lon], …] de cobertura estimada.
+    Los que faltan se calculan en segundo plano."""
+    return await _call("GET", "/api/radio/cobertura", params={"bbox": f"{south},{west},{north},{east}", "modo": mode, "banda": band})
+
+
+@mcp.tool()
+async def brandmeister_status(repeater_id: int) -> dict:
+    """Estado de un repetidor DMR (id de Radio Guilda) en BrandMeister: conectado o no, último contacto, máster y grupos de habla estáticos."""
+    return await _call("GET", f"/api/repeaters/{repeater_id}/brandmeister")
+
+
+@mcp.tool()
+async def radio_link_profile(lat1: float, lon1: float, lat2: float, lon2: float, h1_m: float = 10, h2_m: float = 1.5, freq_mhz: float = 145,
+                             power_w: float = 5, gain_tx_dbi: float = 2.15, gain_rx_dbi: float = 2.15, cable_loss_db: float = 0,
+                             sensitivity_dbm: float = -118) -> dict:
+    """Perfil de un enlace punto a punto (≤ 200 km): terreno con curvatura, línea de vista, 1.ª zona de Fresnel, obstáculo peor, pérdida en
+    espacio libre y por difracción, potencia recibida y margen (bueno ≥ 10 dB, justo 0–10, no llega < 0)."""
+    return await _call("GET", "/api/radio/enlace", params={"lat1": lat1, "lon1": lon1, "lat2": lat2, "lon2": lon2, "h1": h1_m, "h2": h2_m,
+                                                           "freq_mhz": freq_mhz, "pot_w": power_w, "gan_tx_dbi": gain_tx_dbi,
+                                                           "gan_rx_dbi": gain_rx_dbi, "cables_db": cable_loss_db, "sens_dbm": sensitivity_dbm})
+
+
+@mcp.tool()
+async def radio_calculator(kind: Literal["antena", "potencia", "cable", "roe", "horizonte", "espacio_libre"], freq_mhz: float | None = None,
+                           w: float | None = None, dbm: float | None = None, ganancia_dbi: float | None = None, perdidas_db: float | None = None,
+                           cable: str | None = None, metros: float | None = None, roe: float | None = None, w_directa: float | None = None,
+                           w_reflejada: float | None = None, h1_m: float | None = None, h2_m: float | None = None, km: float | None = None,
+                           factor_velocidad: float | None = None) -> dict:
+    """Calculadoras de radio: antena (freq_mhz), potencia (w o dbm, ganancia_dbi, perdidas_db → PIRE/PRA), cable (cable, metros, freq_mhz, w),
+    roe (roe o w_directa + w_reflejada), horizonte (h1_m, h2_m) y espacio_libre (km, freq_mhz)."""
+    prm = {k: v for k, v in {"freq_mhz": freq_mhz, "w": w, "dbm": dbm, "ganancia_dbi": ganancia_dbi, "perdidas_db": perdidas_db, "cable": cable,
+                              "metros": metros, "roe": roe, "w_directa": w_directa, "w_reflejada": w_reflejada, "h1_m": h1_m, "h2_m": h2_m,
+                              "km": km, "factor_velocidad": factor_velocidad}.items() if v is not None}
+    return await _call("GET", "/api/radio/calculadora", params={"tipo": kind, **prm})
+
+
+@mcp.tool()
 async def maidenhead(lat: float | None = None, lon: float | None = None, locator: str | None = None) -> dict:
     """Convierte coordenadas a locator Maidenhead (p. ej. JN58td) o un locator a coordenadas centrales."""
     return await _call("GET", "/api/locator", params={"lat": lat, "lon": lon, "loc": locator})
