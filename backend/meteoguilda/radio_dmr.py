@@ -21,7 +21,7 @@ from .db import pool
 
 log = logging.getLogger("meteoguilda.radio_dmr")
 BM = "https://api.brandmeister.network/v2"
-POR_CICLO = 12            # coberturas por hora en segundo plano
+POR_CICLO = 40            # coberturas por hora en segundo plano (≈ 13 min de trabajo; 900 repetidores en < 1 día)
 PAUSA_S = 20
 MAX_COLA = 200
 EN_LINEA_MIN = 15         # BrandMeister: visto hace menos de esto → conectado
