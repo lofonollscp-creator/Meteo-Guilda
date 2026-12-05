@@ -70,6 +70,8 @@ CATALOGO: dict[str, tuple[str, str]] = {
                 "lugar, consumo_kwh (lavadora ≈ 1,5; coche ≈ 15), duracion_h, kwp, inclinacion, orientacion, accion (consultar|guardar)"),
     "precio_luz": ("Precio de la luz (PVPC, España) hora a hora desde ahora: el de ahora y si es barata, media o cara, las horas y tramos más baratos "
                    "y caros y los mejores bloques de 1–4 h para poner algo.", ""),
+    "historico_luz": ("HISTÓRICO DEL PRECIO DE LA LUZ (PVPC): últimos días hora a hora, media de cada día, las horas que suelen ser más baratas y caras, "
+                      "y si hoy y mañana están por encima o por debajo de la media («¿hoy la luz está cara?», «¿a qué hora suele ser más barata?»).", "dias (1-31, 7)"),
     "consumo_luz": ("CALCULADORA DE CONSUMO: cuánto gastan (kWh/día y /mes) y cuestan (€/mes con el PVPC o su precio fijo) los aparatos que tiene "
                     "enchufados, qué gasta más y cuándo poner lo que se puede mover de hora (lavadora, termo, coche…) para ahorrar. Pasa en `aparatos` "
                     "TODOS los que te haya dicho en la conversación (lista de {nombre, cantidad, potencia_w, horas_dia, usos_semana, kwh_uso} con lo que sepas; "
@@ -122,8 +124,10 @@ CATALOGO: dict[str, tuple[str, str]] = {
                      "(tipo mar con lugar costero y actividad baño|kayak|paddle|vela|surf|pesca: avisa cuando se abre una franja buena de día en 24 h) "
                      "o esporádica E (tipo es con lugar = su QTH y banda 6m|4m|2m: avisa cuando PSKReporter ve una nube de Es en el salto desde allí) "
                      "o energía (tipo energia con lugar, kwp, consumo_kwh, duracion_h: cada noche, la mejor franja de luz y sol de mañana) "
-                     "o montaña (tipo montana con lugar = cumbre, altitud, variable nieve|cota|viento|aludes y umbral en cm, m, km/h o nivel 1-5).",
-                     "tipo (meteo|hf|mar|es|energia|montana), lugar, altitud, kwp, consumo_kwh, duracion_h, variable, umbral, modo, banda, kp, actividad"),
+                     "o montaña (tipo montana con lugar = cumbre, altitud, variable nieve|cota|viento|aludes y umbral en cm, m, km/h o nivel 1-5) "
+                     "o precio de la luz (tipo luz, sin lugar: modo barata = cuando empieza la franja más barata del día, umbral = cuando baja "
+                     "de umbral €/kWh, manana = resumen de los precios de mañana por la noche; duracion_h del bloque).",
+                     "tipo (meteo|hf|mar|es|energia|montana|luz), lugar, altitud, kwp, consumo_kwh, duracion_h, variable, umbral, modo, banda, kp, actividad"),
     "conversaciones": ("Busca en las conversaciones anteriores que la persona guardó en su cuenta (título y fragmentos) para retomar lo que se habló "
                        "(«lo que hablamos de la ruta del sábado»). Solo si ella se refiere a algo hablado antes.", "consulta (palabras clave)"),
 }
@@ -768,6 +772,15 @@ async def ejecutar(env: Entorno, nombre: str, a: dict) -> dict:
                    "tramos": px.get("tramos"), "horas": [{k: h.get(k) for k in ("hora", "eur_kwh", "nivel", "periodo")} for h in hs[:36]],
                    "tarifa": r.get("tarifa"), "nota": r.get("nota")}
             return {**out, "ok": True, "resultado": res}
+        if nombre == "historico_luz":
+            try:
+                dias = min(max(int(float(a.get("dias") or 7)), 1), 31)
+            except (TypeError, ValueError):
+                dias = 7
+            r = await _api(env, "GET", "/api/energia/historico", params={"dias": dias})
+            res = {k: r.get(k) for k in ("frase", "frente_a_media_pct", "media_periodo_eur_kwh", "horas_baratas", "horas_caras", "media_por_hora", "n_dias", "nota")}
+            res["dias"] = [{k: d.get(k) for k in ("fecha", "dia_semana", "media", "min", "max", "es_hoy", "es_futuro")} for d in r.get("dias") or []]
+            return {**out, "ok": True, "resultado": res}
         if nombre == "consumo_luz":
             return {**out, "ok": True, "resultado": await _consumo_luz(env, a)}
         if nombre == "conversaciones":
@@ -819,6 +832,22 @@ async def ejecutar(env: Entorno, nombre: str, a: dict) -> dict:
                         raise ErrorHerramienta("Altitud no válida (en metros)") from e
                 txt = {"nieve": f"Nieve ≥ {umbral:g} cm", "cota": f"Cota de nieve ≤ {umbral:g} m", "viento": f"Rachas ≥ {umbral:g} km/h", "aludes": f"Aludes ≥ {umbral:g}"}[var]
                 al = {"tipo": "montana", "nombre": f"{txt} en {p['name']}"[:80], "params": prm}
+            elif tipo == "luz":
+                modo = str(a.get("modo") or "barata").strip().lower().replace("ñ", "n")
+                if modo not in ("barata", "umbral", "manana"):
+                    raise ErrorHerramienta("Modo no válido para la luz: barata, umbral o manana")
+                prm = {"modo": modo}
+                try:
+                    if modo == "umbral":
+                        u = _num_es(a.get("umbral") if a.get("umbral") not in (None, "") else 0.1)
+                        prm["umbral"] = u / 1000 if u >= 50 else u / 100 if u > 1 else u    # «120 €/MWh» o «10 céntimos» → €/kWh
+                    if a.get("duracion_h") not in (None, ""):
+                        prm["duracion_h"] = int(round(_num_es(a["duracion_h"])))
+                except ValueError as e:
+                    raise ErrorHerramienta("Número no válido") from e
+                txt = {"barata": f"Empieza la luz más barata ({prm.get('duracion_h', 2)} h)",
+                       "umbral": f"Luz a ≤ {prm.get('umbral', 0.1):.3f} €/kWh".replace(".", ","), "manana": "Precios de la luz de mañana"}[modo]
+                al = {"tipo": "luz", "nombre": txt[:80], "params": prm}
             elif tipo == "energia":
                 p = await resolver(env, a.get("lugar")) if a.get("lugar") else (env.casa or env.viendo)
                 if not p:
@@ -1086,7 +1115,7 @@ ETIQUETAS = {"buscar_lugar": "Búsqueda de lugar", "prevision": "Previsión de m
              "satelites": "Pasos de satélite", "astro": "Sol y luna", "portatil": "Operación portátil", "ventanas_radio": "Ventanas de radio",
              "locator": "Locator", "anotar_qso": "Anotar contacto", "probabilidades": "Probabilidades (conjuntos)",
              "proximas_horas": "Próximas 3 horas", "acierto_modelos": "Acierto de los modelos", "cluster_dx": "Clúster DX", "aprs_cerca": "APRS cercano",
-             "planificar_salida": "Planificador de salidas", "parte_salida": "Parte de salida", "reportar": "Enviar observación", "tiempo_evento": "El tiempo a esa hora", "mejor_momento": "Tu mejor momento", "parte_mar": "Parte de mar", "vhf": "VHF ahora", "energia": "Energía en casa", "precio_luz": "Precio de la luz", "consumo_luz": "Consumo de luz", "montana": "Parte de montaña", "fiabilidad": "Cuánto fiarse", "clima": "¿Es normal?", "activacion": "Activación SOTA/POTA", "diario_salidas": "Diario de salidas", "crear_alerta": "Crear alerta", "avisar_paso": "Aviso de paso", "recordar": "Recordar preferencia", "guardar_lugar": "Guardar lugar", "usar_como_mi_ubicacion": "Mi ubicación"}
+             "planificar_salida": "Planificador de salidas", "parte_salida": "Parte de salida", "reportar": "Enviar observación", "tiempo_evento": "El tiempo a esa hora", "mejor_momento": "Tu mejor momento", "parte_mar": "Parte de mar", "vhf": "VHF ahora", "energia": "Energía en casa", "precio_luz": "Precio de la luz", "consumo_luz": "Consumo de luz", "historico_luz": "Histórico de la luz", "montana": "Parte de montaña", "fiabilidad": "Cuánto fiarse", "clima": "¿Es normal?", "activacion": "Activación SOTA/POTA", "diario_salidas": "Diario de salidas", "crear_alerta": "Crear alerta", "avisar_paso": "Aviso de paso", "recordar": "Recordar preferencia", "guardar_lugar": "Guardar lugar", "usar_como_mi_ubicacion": "Mi ubicación"}
 
 
 def resumen_uso(res: list[dict]) -> list[dict]:

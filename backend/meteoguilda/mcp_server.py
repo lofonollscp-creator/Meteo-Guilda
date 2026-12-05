@@ -262,6 +262,13 @@ async def save_solar_setup(ctx: Context, kwp: float, tilt: float = 30, orientati
 
 
 @mcp.tool()
+async def electricity_price_history(days: int = 7) -> dict:
+    """Histórico del precio de la luz (PVPC, España): los últimos `days` días (1-31) y hoy y mañana hora a hora (mapa de calor día × hora),
+    media, mínimo y máximo de cada día, media de cada hora, las horas que suelen ser más baratas y caras, y hoy/mañana frente a la media."""
+    return await _call("GET", "/api/energia/historico", params={"dias": days})
+
+
+@mcp.tool()
 async def electricity_prices_next_hours() -> dict:
     """Precio de la luz (PVPC, España) desde la hora en curso: cada hora con nivel (barata/media/cara) y periodo 2.0TD, el de ahora,
     mínimo, máximo, media, tramos del mismo nivel y los bloques más baratos de 1, 2, 3 y 4 h. Es la parte `proximas` de electricity_prices."""
@@ -746,7 +753,7 @@ async def list_alerts(ctx: Context) -> dict:
 
 
 @mcp.tool()
-async def create_alert(ctx: Context, tipo: Literal["tropo", "hf", "satelite", "meteo", "ruta", "parte", "actividad", "mar", "es", "energia", "montana"], params: dict,
+async def create_alert(ctx: Context, tipo: Literal["tropo", "hf", "satelite", "meteo", "ruta", "parte", "actividad", "mar", "es", "energia", "montana", "luz"], params: dict,
                        nombre: str | None = None) -> dict:
     """Crea una alerta que te llega como notificación push a tus dispositivos (actívalas antes en la web, Ajustes → Avisos). `params` según `tipo`:
     tropo {lat, lon, nombre?, nivel: "super-refracción"|"conducto"} ·
@@ -757,7 +764,9 @@ async def create_alert(ctx: Context, tipo: Literal["tropo", "hf", "satelite", "m
     actividad {actividad_id (de my_activities, con lugar)} · mar {lat, lon, nombre?, actividad: baño|kayak|paddle|vela|surf|pesca, orientacion_mar?} ·
     es {lat, lon, nombre?, banda: "6m"|"4m"|"2m"} (esporádica E en el salto desde ese QTH, con spots de PSKReporter; como mucho cada 3 h) ·
     energia {lat, lon, nombre?, kwp, inclinacion, orientacion (180 = sur), consumo_kwh, duracion_h, hora (0-23)} (la mejor franja de mañana, una vez al día) ·
-    montana {lat, lon, nombre?, altitud?, variable: nieve|cota|viento|aludes, umbral (cm en 24 h | m, salta si la cota BAJA hasta él | km/h | nivel 1-5)}.
+    montana {lat, lon, nombre?, altitud?, variable: nieve|cota|viento|aludes, umbral (cm en 24 h | m, salta si la cota BAJA hasta él | km/h | nivel 1-5)} ·
+    luz {modo: barata (cuando empieza el bloque más barato del día) | umbral (precio ≤ umbral €/kWh) | manana (resumen de mañana desde `hora`),
+    umbral, duracion_h (1-6), hora (0-23)} (PVPC peninsular, una vez al día).
     Cada alerta avisa como mucho una vez al día (los satélites, una por paso). Requiere OAuth."""
     return await _as(_need_who(ctx), "POST", "/api/alertas", json={"tipo": tipo, "params": params, "nombre": nombre})
 

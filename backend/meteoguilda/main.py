@@ -43,7 +43,7 @@ from . import cuota as cuota_mod
 from .cuota import cuota as cuota_om, hook_antes as _cuota_antes, hook_despues as _cuota_despues
 from . import seguridad
 from . import errores_en, textos_en
-from . import assistant_tools, account, activities, airq, auth, oauth, sources, ai, astro, db, geocode, logbook, openmeteo, portable, qc, radio, radio_calc, radio_dmr, repeater_sources, routing, satellites, store
+from . import assistant_tools, account, activities, airq, auth, oauth, sources, ai, astro, db, geocode, logbook, openmeteo, portable, qc, luz_historico, radio, radio_calc, radio_dmr, repeater_sources, routing, satellites, store
 from .places import BY_SLUG, PLACES, Place
 
 log = logging.getLogger("api")
@@ -308,7 +308,8 @@ def fuentes_alertas(http: httpx.AsyncClient) -> alertas.Fuentes:
                            ensemble=lambda la, lo: ensemble_mod.obtener(http, la, lo, verif.lugar_de(la, lo), cuota_om.estado),
                            es=lambda banda: es_vhf.spots(http, banda),
                            montana=lambda la, lo, alt: montana_mod.parte(http, la, lo, alt),
-                           energia=lambda la, lo, kwp, inc, ori: energia_mod.datos(http, la, lo, {"kwp": kwp, "inclinacion": inc, "orientacion": ori}))
+                           energia=lambda la, lo, kwp, inc, ori: energia_mod.datos(http, la, lo, {"kwp": kwp, "inclinacion": inc, "orientacion": ori}),
+                           precios=lambda: energia_mod.precios(http))
 
 
 async def cuota_loop(cada: float = 120):
@@ -387,6 +388,7 @@ app.include_router(mar_parte.router)
 app.include_router(clima.router)
 app.include_router(es_vhf.router)
 app.include_router(energia_mod.router)
+app.include_router(luz_historico.router)
 app.include_router(consumo_luz_mod.router)
 app.include_router(montana_mod.router)
 app.include_router(reportes.router)

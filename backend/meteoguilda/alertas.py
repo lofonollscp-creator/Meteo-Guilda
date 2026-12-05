@@ -59,6 +59,7 @@ TIPOS = {
     "es": "Esporádica E abierta para ti (VHF)",
     "energia": "Mejores horas de luz y sol para mañana",
     "montana": "Nieve, cota, viento o aludes en una cumbre",
+    "luz": "Precio de la luz (hora barata, umbral o resumen de mañana)",
 }
 
 
@@ -129,18 +130,25 @@ class EnergiaP(_Lugar):
     hora: int = Field(21, ge=0, le=23)                    # hora local a partir de la que manda la mejor franja de mañana (una vez al día)
 
 
+class LuzP(BaseModel):
+    modo: Literal["barata", "umbral", "manana"] = "barata"   # cuando empieza la franja más barata del día · precio ≤ umbral · resumen de mañana
+    umbral: float = Field(0.10, gt=0, le=1)                  # €/kWh (modo umbral)
+    duracion_h: int = Field(2, ge=1, le=6)                   # horas seguidas del bloque barato (barata y manana)
+    hora: int = Field(21, ge=0, le=23)                       # hora peninsular desde la que se manda el resumen de mañana
+
+
 class MontanaP(_Lugar):
     altitud: float | None = Field(None, ge=0, le=9000)   # de la cumbre; sin ella, la del terreno
     variable: Literal["nieve", "cota", "viento", "aludes"] = "nieve"
     umbral: float = 10                                   # nieve: cm en 24 h · cota: m (avisa si BAJA hasta ahí) · viento: racha km/h · aludes: nivel 1-5
 
 
-MODELOS = {"tropo": TropoP, "hf": HfP, "satelite": SateliteP, "meteo": MeteoP, "ruta": RutaP, "parte": ParteP, "actividad": ActividadP, "mar": MarP, "es": EsP, "energia": EnergiaP, "montana": MontanaP}
+MODELOS = {"tropo": TropoP, "hf": HfP, "satelite": SateliteP, "meteo": MeteoP, "ruta": RutaP, "parte": ParteP, "actividad": ActividadP, "mar": MarP, "es": EsP, "energia": EnergiaP, "montana": MontanaP, "luz": LuzP}
 VENTANA_ACTIVIDAD_H = 36
 
 
 class AlertaIn(BaseModel):
-    tipo: Literal["tropo", "hf", "satelite", "meteo", "ruta", "parte", "actividad", "mar", "es", "energia", "montana"]
+    tipo: Literal["tropo", "hf", "satelite", "meteo", "ruta", "parte", "actividad", "mar", "es", "energia", "montana", "luz"]
     nombre: str | None = Field(None, max_length=80)
     params: dict = Field(default_factory=dict)
 
@@ -243,6 +251,7 @@ class Fuentes:
     ensemble: Callable[[float, float], Awaitable[dict | None]] | None = None
     es: Callable[[str], Awaitable[dict]] | None = None
     energia: Callable[[float, float, float, float, float], Awaitable[dict]] | None = None
+    precios: Callable[[], Awaitable[list[dict] | None]] | None = None                # PVPC de hoy y mañana (energia.precios), para las alertas de luz
     montana: Callable[[float, float, float | None], Awaitable[dict]] | None = None   # parte de montaña (montana.parte): lat, lon, altitud   # sol y PVPC (energia.datos): lat, lon, kwp, inclinación, orientación          # recepciones de PSKReporter por banda (es_vhf.spots, compartidas)
 
 
@@ -408,6 +417,14 @@ async def evaluar(a: dict, memo: _Memo, p: dict, ahora: datetime, sub: str | Non
                 return []
             titulo, cuerpo = f"Peligro de aludes {val} – {al.get('nivel_texto')}{lugar}", f"Boletín de AEMET ({al.get('zona')}): nivel {val}. Léelo entero antes de salir."
         return [{"clave": f"montana:{aid}:{dia}", "titulo": titulo, "cuerpo": cuerpo, "url": "/#/forecast", "cuando": ahora, "valor": val}]
+    if t == "luz":
+        if memo.f.precios is None:
+            return []
+        from . import luz_historico
+        av = luz_historico.aviso(q["modo"], q["umbral"], q["hora"], q["duracion_h"], await memo.get("precios"), ahora)
+        if not av:
+            return []
+        return [{"clave": f"luz:{aid}:{dia}", "titulo": av["titulo"], "cuerpo": av["cuerpo"], "url": "/#/forecast", "cuando": ahora, "valor": av["valor"]}]
     if t == "energia":
         if memo.f.energia is None or ahora.astimezone(_zona(p)).hour < q["hora"]:
             return []
@@ -647,6 +664,9 @@ def catalogo() -> dict:
                                       "hasta ahí | viento: racha km/h | aludes: nivel 1-5 del boletín de AEMET, Pirineo), umbral; una vez al día",
                            "energia": "lat, lon, nombre?, kwp (0 = sin placas), inclinacion, orientacion (180 = sur), consumo_kwh, duracion_h, hora (0-23): "
                                       "una vez al día, a partir de esa hora, la mejor franja de mañana (PVPC y sol)",
+                           "luz": "modo (barata: cuando empieza el bloque más barato del día | umbral: cuando el precio baja hasta umbral €/kWh | "
+                                  "manana: resumen de los precios de mañana desde la hora indicada), umbral (€/kWh, 0.10), duracion_h (1-6, bloque), "
+                                  "hora (0-23, resumen); PVPC peninsular, una vez al día",
                            "es": "lat, lon, nombre?, banda (6m | 4m | 2m): avisa (como mucho cada 3 h) cuando PSKReporter ve esporádica E en el salto desde tu QTH",
                            "actividad": "actividad_id (de /api/actividades, con lugar guardado): avisa una vez por franja buena que empiece en las próximas 36 h"}}
 
