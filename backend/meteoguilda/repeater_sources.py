@@ -17,7 +17,7 @@ from .db import pool
 log = logging.getLogger("repeaters")
 BM_URL = "https://api.brandmeister.network/v2/device"
 HH_URL = "https://hearham.com/api/repeaters/v1"
-BBOX = (35.0, -10.8, 51.5, 8.6)  # sur, oeste, norte, este
+BBOX = (35.0, -10.8, 51.5, 9.8)  # sur, oeste, norte, este (incluye Córcega y Andorra)
 PREFIXES = ("EA", "EB", "EC", "ED", "EE", "EF", "EG", "EH", "AM", "AN", "AO", "CT", "CS", "CQ", "CR", "CU", "C3", "F", "TK", "TM")
 SKIP_GROUPS = {"IRLP", "Allstar", "EchoLink"}   # nodos de internet, no repetidores
 BANDS = [("10m", 28, 29.7), ("6m", 50, 54), ("4m", 70, 70.5), ("2m", 144, 146), ("70cm", 430, 440), ("23cm", 1240, 1300)]

@@ -84,6 +84,9 @@ CATALOGO: dict[str, tuple[str, str]] = {
     "repetidores": ("Repetidores de radioafición cercanos a un lugar.", "lugar, km, banda (2m|70cm…), modo (FM|DMR…)"),
     "cobertura_radio": ("QUÉ REPETIDORES LLEGAN a un lugar según su cobertura estimada sobre el relieve (DMR por defecto; también FM, D-STAR, C4FM), "
                         "con frecuencia, desplazamiento, color code o subtono.", "lugar, modo (DMR|FM|D-STAR|C4FM), banda (2m|70cm)"),
+    "radio_fm": ("EMISORAS DE RADIO FM que se oyen en un lugar (España y Francia) según la cobertura de cada centro emisor, centros cercanos y "
+                 "quién emite en una frecuencia («¿qué es el 93.0 aquí?»).", "lugar, mhz"),
+    "radio_dab": ("RADIO DIGITAL DAB+ en un lugar: bloques y frecuencias de las redes estatales (España) o centros DAB+ (Francia).", "lugar"),
     "repetidor_bm": ("Estado de un repetidor DMR en BrandMeister: si está conectado ahora y sus grupos de habla (talkgroups) estáticos por slot.", "indicativo (ED3ZAQ…)"),
     "enlace_radio": ("PERFIL DE UN ENLACE entre dos puntos (un lugar y otro lugar o un repetidor): línea de vista, zona de Fresnel, obstáculo, "
                      "pérdidas y margen («¿llego desde aquí a…?»).", "lugar, destino (lugar) o repetidor (indicativo), h1_m, h2_m, freq_mhz, pot_w"),
@@ -1030,6 +1033,16 @@ async def ejecutar(env: Entorno, nombre: str, a: dict) -> dict:
                 prm["banda"] = str(a["banda"])[:6]
             r = await _api(env, "GET", "/api/radio/cobertura/punto", params=prm)
             r = {**r, "cubren": (r.get("cubren") or [])[:12]}
+        elif nombre == "radio_fm":
+            prm = dict(c)
+            if a.get("mhz"):
+                prm["mhz"] = str(_num_es(a["mhz"]))
+            r = await _api(env, "GET", "/api/radiodifusion/punto", params=prm)
+            r = {**r, "llegan": [{k: x.get(k) for k in ("nombre", "pais", "dist_km", "emisoras", "n_fm")} for x in (r.get("llegan") or [])[:8]],
+                 "cercanos": [{k: x.get(k) for k in ("nombre", "pais", "dist_km", "n_fm", "n_dab")} for x in (r.get("cercanos") or [])[:6]],
+                 "frecuencias": (r.get("frecuencias") or [])[:40]}
+        elif nombre == "radio_dab":
+            r = await _api(env, "GET", "/api/radiodifusion/dab", params=c)
         elif nombre == "satelites":
             r = await _api(env, "GET", "/api/satellites/passes", params={**c, "hours": min(max(float(a.get("horas") or 24), 1), 48)})
             out["tarjeta"] = tarjeta_satelites(p, r)
@@ -1111,7 +1124,7 @@ def respuesta_para_modelo(llamadas: list[dict], res: list[dict], ultima: bool) -
 
 ETIQUETAS = {"buscar_lugar": "Búsqueda de lugar", "prevision": "Previsión de modelos", "avisos": "Avisos oficiales", "prediccion_oficial": "Predicción oficial", "aire": "Calidad del aire",
              "mar": "Estado del mar", "comparar": "Comparación", "actividad": "Ventanas de actividad", "ruta": "Ruta con meteo",
-             "observaciones": "Estaciones cercanas", "propagacion": "Propagación VHF", "condiciones_hf": "Condiciones HF", "repetidores": "Repetidores", "cobertura_radio": "Cobertura de repetidores", "repetidor_bm": "BrandMeister", "enlace_radio": "Perfil de enlace", "calculadora_radio": "Calculadora de radio",
+             "observaciones": "Estaciones cercanas", "propagacion": "Propagación VHF", "condiciones_hf": "Condiciones HF", "repetidores": "Repetidores", "cobertura_radio": "Cobertura de repetidores", "radio_fm": "Radio FM", "radio_dab": "Radio DAB+", "repetidor_bm": "BrandMeister", "enlace_radio": "Perfil de enlace", "calculadora_radio": "Calculadora de radio",
              "satelites": "Pasos de satélite", "astro": "Sol y luna", "portatil": "Operación portátil", "ventanas_radio": "Ventanas de radio",
              "locator": "Locator", "anotar_qso": "Anotar contacto", "probabilidades": "Probabilidades (conjuntos)",
              "proximas_horas": "Próximas 3 horas", "acierto_modelos": "Acierto de los modelos", "cluster_dx": "Clúster DX", "aprs_cerca": "APRS cercano",
