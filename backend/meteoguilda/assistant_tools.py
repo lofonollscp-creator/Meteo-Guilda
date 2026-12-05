@@ -71,7 +71,7 @@ CATALOGO: dict[str, tuple[str, str]] = {
     "precio_luz": ("Precio de la luz (PVPC, España) hora a hora desde ahora: el de ahora y si es barata, media o cara, las horas y tramos más baratos "
                    "y caros y los mejores bloques de 1–4 h para poner algo.", ""),
     "historico_luz": ("HISTÓRICO DEL PRECIO DE LA LUZ (PVPC): últimos días hora a hora, media de cada día, las horas que suelen ser más baratas y caras, "
-                      "y si hoy y mañana están por encima o por debajo de la media («¿hoy la luz está cara?», «¿a qué hora suele ser más barata?»).", "dias (1-31, 7)"),
+                      "y si hoy y mañana están por encima o por debajo de la media («¿hoy la luz está cara?», «¿a qué hora suele ser más barata?»).", "dias (1-30, 7)"),
     "consumo_luz": ("CALCULADORA DE CONSUMO: cuánto gastan (kWh/día y /mes) y cuestan (€/mes con el PVPC o su precio fijo) los aparatos que tiene "
                     "enchufados, qué gasta más y cuándo poner lo que se puede mover de hora (lavadora, termo, coche…) para ahorrar. Pasa en `aparatos` "
                     "TODOS los que te haya dicho en la conversación (lista de {nombre, cantidad, potencia_w, horas_dia, usos_semana, kwh_uso} con lo que sepas; "
@@ -774,7 +774,7 @@ async def ejecutar(env: Entorno, nombre: str, a: dict) -> dict:
             return {**out, "ok": True, "resultado": res}
         if nombre == "historico_luz":
             try:
-                dias = min(max(int(float(a.get("dias") or 7)), 1), 31)
+                dias = min(max(int(float(a.get("dias") or 7)), 1), 30)
             except (TypeError, ValueError):
                 dias = 7
             r = await _api(env, "GET", "/api/energia/historico", params={"dias": dias})
