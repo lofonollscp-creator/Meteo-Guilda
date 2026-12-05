@@ -1,6 +1,7 @@
 """Cliente Open-Meteo multi-modelo: resúmenes por tramos, consenso horario, perfil de elevación."""
 from __future__ import annotations
 
+import logging
 import math
 import statistics
 from datetime import datetime, timedelta, timezone
@@ -9,6 +10,7 @@ import httpx
 
 URL = "https://api.open-meteo.com/v1/forecast"
 ELEV_URL = "https://api.open-meteo.com/v1/elevation"
+log = logging.getLogger("meteoguilda.openmeteo")
 # Previsión puntual: hasta 13 modelos de centros distintos (según la zona) (más modelos = mejor contraste y confianza). Rutas y portátil usan CORE_MODELS
 # (decenas de puntos por petición: se limita para respetar la cuota gratuita de Open-Meteo).
 CORE_MODELS = ["ecmwf_ifs025", "icon_seamless", "gfs_seamless", "meteofrance_seamless"]
@@ -106,7 +108,13 @@ async def fetch_many(points: list[tuple[float, float]], days: int = 3,
 
 
 async def elevations(points: list[tuple[float, float]], client: httpx.AsyncClient) -> list[float]:
-    """Elevación DEM (m) de hasta N puntos (lotes de 100)."""
+    """Elevación DEM (m) de N puntos: primero de los mosaicos abiertos de AWS (dem.py, sin cuota); solo si fallan, de Open-Meteo
+    (lotes de 100), que gasta la misma cuota diaria que las previsiones."""
+    from . import dem
+    try:
+        return await dem.elevaciones(points, client)
+    except dem.DEMNoDisponible as e:
+        log.warning("elevación: %s; se usa Open-Meteo", e)
     out: list[float] = []
     for i in range(0, len(points), 100):
         chunk = points[i:i + 100]
