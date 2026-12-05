@@ -1,6 +1,6 @@
 """Histórico del precio de la luz (PVPC) para verlo de un vistazo (dic-2026).
 
-- Últimos días (hasta 31) hora a hora de Red Eléctrica, en una sola descarga compartida (caché 6 h), más hoy y mañana de la caché de
+- Últimos días (hasta 30) hora a hora de Red Eléctrica, en una sola descarga compartida (caché 6 h), más hoy y mañana de la caché de
   energia.precios: mapa de calor día × hora, media de cada hora, las horas que suelen ser más baratas y cómo va hoy (y mañana) frente
   a la media del periodo.
 - Solo término de energía del PVPC (sin impuestos ni potencia), como el resto de la luz."""
@@ -15,13 +15,13 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from . import energia
 
 TTL_S = 6 * 3600
-MAX_DIAS = 31
+MAX_DIAS = 30                       # Red Eléctrica no da más de 744 horas por petición (31 días justos ya fallan)
 _cache: dict = {"t": 0.0, "desde": None, "lista": None}
 DIAS_SEMANA = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
 
 
 async def pasado(http: httpx.AsyncClient, dias: int = MAX_DIAS) -> list[dict] | None:
-    """PVPC de los últimos `dias` días completos (sin hoy), [{utc, eur_kwh}]. Una descarga de 31 días sirve para todos."""
+    """PVPC de los últimos `dias` días completos (sin hoy), [{utc, eur_kwh}]. Una descarga de 30 días sirve para todos."""
     hoy = datetime.now(timezone(timedelta(hours=1))).date()
     desde = hoy - timedelta(days=MAX_DIAS)
     if _cache["lista"] is not None and _cache["desde"] == desde and time.time() - _cache["t"] < TTL_S:

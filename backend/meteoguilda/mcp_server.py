@@ -263,7 +263,7 @@ async def save_solar_setup(ctx: Context, kwp: float, tilt: float = 30, orientati
 
 @mcp.tool()
 async def electricity_price_history(days: int = 7) -> dict:
-    """Histórico del precio de la luz (PVPC, España): los últimos `days` días (1-31) y hoy y mañana hora a hora (mapa de calor día × hora),
+    """Histórico del precio de la luz (PVPC, España): los últimos `days` días (1-30) y hoy y mañana hora a hora (mapa de calor día × hora),
     media, mínimo y máximo de cada día, media de cada hora, las horas que suelen ser más baratas y caras, y hoy/mañana frente a la media."""
     return await _call("GET", "/api/energia/historico", params={"dias": days})
 

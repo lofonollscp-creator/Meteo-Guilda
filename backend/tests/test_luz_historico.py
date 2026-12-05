@@ -110,7 +110,7 @@ async def test_asistente_luz(monkeypatch):
     monkeypatch.setattr(at, "_api", api)
     env = at.Entorno(app=None, http=None, sub=None)
     r = await at.ejecutar(env, "historico_luz", {"dias": "40"})
-    assert r["ok"] and llamadas[-1] == ("/api/energia/historico", {"dias": 31}) and "horas" not in r["resultado"]["dias"][0]
+    assert r["ok"] and llamadas[-1] == ("/api/energia/historico", {"dias": 30}) and "horas" not in r["resultado"]["dias"][0]
     assert r["resultado"]["horas_baratas"] == [3, 4, 5]
     r = await at.ejecutar(env, "crear_alerta", {"tipo": "luz", "modo": "umbral", "umbral": "10 céntimos"})
     al = r["resultado"] if "params" in (r.get("resultado") or {}) else r["tarjeta"]["alerta"]
