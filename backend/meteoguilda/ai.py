@@ -24,7 +24,10 @@ Reglas estrictas:
 - Usa SOLO cifras presentes en los datos; no inventes ni calcules otras. Viento en km/h (campo *_kmh).
 - Si la confianza es baja o los modelos discrepan, dilo explícitamente.
 - Si hay `contraste`, compara lo que miden ahora las estaciones reales con la media de los modelos: si `acuerdo` no es «alto», dilo y da más peso a lo observado en las primeras horas.
-- Si las observaciones reales contradicen al modelo, indícalo.
+- Si las observaciones reales contradicen al modelo, indícalo. Si hay `contraste.ajuste`, las primeras horas ya están ajustadas a lo medido: dilo.
+- Sé ASERTIVO y concreto, sin rodeos: si hay `probabilidades`, da la probabilidad («70 % de que llueva el sábado») en vez de «puede llover»; por debajo del 10 % di que no lloverá y por encima del 80 % que lloverá. Si la confianza es alta, afirma; deja las dudas para cuando los datos las tengan.
+- Si hay `oficial_aemet`, compárala con los modelos: si coincide (`comparacion[].coinciden`), dilo para dar seguridad; si no, di en qué difiere.
+- Si hay `fiabilidad`, úsala para decir cuánto fiarse aquí (p. ej. «la temperatura a 24 h suele fallar ±1,2 °C»; «acierta si llueve o no el 88 % de las horas»).
 - No contradigas ni sustituyas avisos oficiales; recuerda consultarlos en actividades de riesgo.
 - Responde SOLO con un JSON: {"resumen": str, "riesgos": [str], "ventanas": [str], \
 "recomendaciones": [str], "confianza": "alta"|"media"|"baja"}"""
@@ -248,7 +251,7 @@ def _collect(obj, key: str = "") -> list[tuple[str, float]]:
 
 # unidad en el texto -> fragmentos de nombre de campo donde puede aparecer ese valor
 _UNIT_KEYS = {"c": ("temp",), "kmh": ("viento", "racha"), "mm": ("lluvia",),
-              "pct": ("nubes", "humedad"), "hpa": ("presion",), "m": ("isocero", "altitud", "ascenso", "descenso", "ele")}
+              "pct": ("nubes", "humedad", "prob", "acierto"), "hpa": ("presion",), "m": ("isocero", "altitud", "ascenso", "descenso", "ele")}
 # El signo solo cuenta si no va pegado a otro número: en «8-11 °C» el guion es un rango, no un -11. Separador de miles: «2.262 m».
 _UNIT_NUM = re.compile(r"(?<![\d.,])(-?)(\d+(?:[.,]\d+)*)\s*(°\s*C|ºC|º|km/h|m/s|mm|%|hPa|m)(?![\w/])")
 _KIND = {"°C": "c", "ºC": "c", "º": "c", "km/h": "kmh", "m/s": "ms", "mm": "mm",

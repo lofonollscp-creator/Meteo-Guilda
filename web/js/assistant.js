@@ -36,7 +36,7 @@ const HOLD = { home: "Pregunta sobre el tiempo, una ruta o la radio…", forecas
   radio: "Pregunta sobre radio…", ventanas: "Pregunta cuándo conviene operar…", repetidores: "Pregunta qué repetidor te conviene…", propagacion: "Pregunta por las condiciones de hoy…",
   satelites: "Pregunta por un satélite o un paso…", portatil: "Pregunta por una activación SOTA o POTA…", qsl: "Pregunta por tu cuaderno…", herramientas: "Pide un cálculo: «dipolo para 7,1 MHz»…",
   learn: "¿No lo entiendes? Pregúntale a Guilda…" };
-const MODELS = { ecmwf_ifs025: "ECMWF IFS", ecmwf_aifs025_single: "ECMWF AIFS", icon_seamless: "DWD ICON", gfs_seamless: "NOAA GFS", meteofrance_seamless: "Météo-France", gem_seamless: "ECCC GEM", ukmo_seamless: "UK Met Office", knmi_seamless: "KNMI", dmi_seamless: "DMI", metno_seamless: "MET Noruega", meteoswiss_icon_seamless: "MeteoSwiss", italia_meteo_arpae_icon_2i: "ARPAE (Italia)", jma_seamless: "JMA" };
+const MODELS = { ecmwf_ifs025: "ECMWF IFS", ecmwf_aifs025_single: "ECMWF AIFS", icon_seamless: "DWD ICON", gfs_seamless: "NOAA GFS", meteofrance_seamless: "Météo-France", gem_seamless: "ECCC GEM", ukmo_seamless: "UK Met Office", knmi_seamless: "KNMI", dmi_seamless: "DMI", metno_seamless: "MET Noruega", meteoswiss_icon_seamless: "MeteoSwiss", italia_meteo_arpae_icon_2i: "ARPAE (Italia)", jma_seamless: "JMA", ecmwf_ifs: "ECMWF IFS 9 km", ncep_aigfs025: "NOAA AIGFS (IA)", cma_grapes_global: "CMA (China)" };
 
 const place = () => ctx.place?.() || null;
 /** Sugerencias de la sección, con una primera según la hora y el lugar (mañana: hoy; tarde-noche: mañana). */

@@ -10,7 +10,7 @@ Idioma: con `Accept-Language: en` (o `?idioma=en`), los textos redactados por re
 |---|---|
 | `GET /api/places` | Los 6 lugares principales con instantánea |
 | `GET /api/search?q=` | Buscar cualquier lugar (coordenadas y altitud) |
-| `GET /api/forecast?place=slug` o `?lat=&lon=&name=` (`&refresh=1`) | Datos de 8 modelos (`por_modelo`), observaciones y resumen por reglas, **al instante** (sin esperar a la IA) |
+| `GET /api/forecast?place=slug` o `?lat=&lon=&name=` (`&refresh=1`) | Datos de hasta 17 modelos abiertos (`por_modelo`; las copias exactas de otro modelo, como MET Norway = ECMWF 9 km en España, se quitan y salen en `resumen.duplicados`), observaciones y resumen por reglas, **al instante** (sin esperar a la IA) |
 | `GET /api/forecast/ai?place=` o `?lat=&lon=` (`&solo_cache=1`) | Lectura redactada por la IA de tu cuenta. **Solo se genera si se pide** (gasta tokens); con `solo_cache=1` devuelve la vigente o `{"origen":"pendiente"}` |
 | `GET /api/activities` · `GET /api/activity?activity=&lat=&lon=&min_score=` | Actividades y sus mejores ventanas (puntuación 0-100 por tramos de 3 h) |
 | `GET /api/cuota` | Uso de Open-Meteo (peticiones por minuto, hora y día frente al límite gratuito) y si hay freno por 429 |
@@ -26,6 +26,10 @@ Idioma: con `Accept-Language: en` (o `?idioma=en`), los textos redactados por re
 | `POST /api/route` | Ruta (a pie/coche/GPX) con meteo a la hora de paso, riesgo y ventanas; `salida_por_tramos` trae el semáforo por tramos (perfil monte o carretera) y el equipo sugerido |
 | `POST /api/salidas` | Planificador de salidas: `{perfil: monte\|carretera\|mar, ruta_id? \| waypoints, depart?, nudos?}` → semáforo por tramo con motivos, tramos críticos, mejor ventana (36 h) y equipo sugerido. Reglas, no IA |
 | `GET /api/astro?lat=&lon=` | Sol (orto, ocaso, crepúsculos) y Luna |
+| `GET /api/fiabilidad?lat=&lon=` | **Cuánto fiarse aquí**: error típico a 24 h vista de la previsión Guilda en el lugar verificado más cercano (≤ 60 km) en los últimos 30 días: temperatura (±°C y sesgo), viento (±km/h), acierto de lluvia sí/no (%), mejora frente a la media simple, mejor modelo, Brier de la probabilidad de lluvia, una `frase` lista para leer y los pesos aprendidos de viento y lluvia por modelo. MCP: `forecast_reliability`; asistente: `fiabilidad` |
+| `GET /api/oficial/aemet?lat=&lon=` | Previsión oficial de AEMET a 7 días del municipio más cercano (≤ 15 km; requiere `AEMET_API_KEY`; caché 3 h): mínima, máxima, probabilidad de lluvia (día y tramos de 6 h), cielo, viento, racha y cota de nieve, más la comparación día a día con Guilda (`comparacion[].coinciden`: ± 2 °C y la misma lluvia sí/no). 404 fuera de España o sin datos. MCP: `official_forecast`; asistente: `prediccion_oficial` (Meteocat en Cataluña, AEMET en el resto) y `fiabilidad` |
+
+Previsión más certera (dic-2026): la media «guilda» pondera cada modelo por su acierto reciente en temperatura (corrección de sesgo, como antes), **viento** (varianza del error una vez quitado su propio sesgo) y **lluvia** (tasa de fallo sí/no), con pesos entre 0,5 y 2 y en pausa si dejan de mejorar a la media simple (`resumen.postproceso_variables`). Los modelos de la misma familia (ECMWF IFS 0,25° y 9 km) cuentan como uno. En las primeras horas, si ≥ 2 estaciones cercanas coinciden en que la temperatura real se aparta 0,5–3 °C de la prevista, se corrige y la corrección se desvanece con semivida de 2 h (`contraste.ajuste`). El contexto de la IA trae `fiabilidad`, `probabilidades` (del conjunto: lluvia ≥ 1 y ≥ 10 mm, P10–P90 de la máxima, racha ≥ 50 km/h) y `oficial_aemet` para hablar con seguridad («no lloverá» < 10 %, «lloverá» > 80 %).
 
 ## Radio
 | Método y ruta | Descripción |

@@ -75,22 +75,34 @@ def coords(lugar: str) -> tuple[float, float, str] | None:
 LAPSE_C_KM = 6.5            # gradiente térmico estándar (°C por km de altitud) para llevar lo medido a la altitud del lugar
 
 
-def _pseudo(raw: dict, lugar: str, i: int) -> dict[str, float]:
-    """Temperatura de la previsión combinada en el índice i: «media» (media simple de los modelos) y «guilda» (corregida y ponderada, lo que
-    enseña la web). Así se verifican como un modelo más."""
+def _en(h: dict, var: str, i: int) -> dict[str, float]:
+    return {m: float(c[i]) for m, c in openmeteo._named_cols(h, var) if i < len(c) and c[i] is not None}
+
+
+def _ponderada(xs: dict[str, float], pesos: dict[str, float] | None) -> float | None:
+    """Media como la de la web: pesos aprendidos × reparto entre modelos de la misma familia."""
+    if not xs:
+        return None
+    fam = [openmeteo.FAMILIAS.get(m, m) for m in xs]
+    w = {m: (pesos or {}).get(m, 1.0) / fam.count(openmeteo.FAMILIAS.get(m, m)) for m in xs}
+    return round(sum(v * w[m] for m, v in xs.items()) / sum(w.values()), 2)
+
+
+def _pseudo(raw: dict, lugar: str, i: int) -> dict[str, tuple[float, float | None, float | None]]:
+    """Previsión combinada en el índice i, como (temperatura, viento, lluvia): «media» (media simple de los modelos) y «guilda» (temperatura
+    corregida y ponderada, viento y lluvia ponderados: lo que enseña la web). Así se verifican como un modelo más."""
     from . import postproceso
     h = raw["hourly"]
-    crudos = {m: c[i] for m, c in openmeteo._named_cols(h, "temperature_2m") if i < len(c) and c[i] is not None}
+    crudos = _en(h, "temperature_2m", i)
     if len(crudos) < 2:
         return {}
-    out = {"media": round(statistics.fmean(crudos.values()), 2)}
+    viento, lluvia = _en(h, "wind_speed_10m", i), _en(h, "precipitation", i)
+    simple = lambda xs: round(statistics.fmean(xs.values()), 2) if xs else None  # noqa: E731
+    out = {"media": (round(statistics.fmean(crudos.values()), 2), simple(viento), simple(lluvia))}
     est = postproceso.estado(lugar)
-    if est:
-        corr = {m: c[i] for m, c in openmeteo._named_cols(postproceso.corregir(raw, est)["hourly"], "temperature_2m") if i < len(c) and c[i] is not None}
-        w = est.get("pesos") or {}
-        out["guilda"] = round(sum(v * w.get(m, 1.0) for m, v in corr.items()) / sum(w.get(m, 1.0) for m in corr), 2)
-    else:
-        out["guilda"] = out["media"]
+    pv = postproceso.para_resumen(postproceso.pesos_variables(lugar)) or {}
+    t = _ponderada(_en(postproceso.corregir(raw, est)["hourly"], "temperature_2m", i), est.get("pesos")) if est else _ponderada(crudos, None)
+    out["guilda"] = (t, _ponderada(viento, pv.get("viento")), _ponderada(lluvia, pv.get("lluvia")))
     return out
 
 
@@ -115,11 +127,8 @@ def registrar(raw: dict, lugar: str, ahora: datetime | None = None) -> int:
             for modelo, serie in openmeteo._named_cols(h, "temperature_2m"):
                 if i < len(serie) and serie[i] is not None:
                     filas.append((lugar, modelo, lead, valida, float(serie[i]), val(viento.get(modelo)), val(lluvia.get(modelo)), alt))
-            vs = [x for x in (val(v) for v in viento.values()) if x is not None]
-            ls = [x for x in (val(v) for v in lluvia.values()) if x is not None]
-            for modelo, t in _pseudo(raw, lugar, i).items():
-                filas.append((lugar, modelo, lead, valida, t, round(statistics.fmean(vs), 2) if vs else None,
-                              round(statistics.fmean(ls), 2) if ls else None, alt))
+            for modelo, (t, v, ll) in _pseudo(raw, lugar, i).items():
+                filas.append((lugar, modelo, lead, valida, t, v, ll, alt))
         with pool().connection() as con:
             for f in filas:
                 con.execute("INSERT INTO verif_pred (lugar, modelo, lead_h, valida, pred_c, pred_viento, pred_lluvia, alt_lugar) "
@@ -567,3 +576,68 @@ def informe(lugares: list[str], mes: str | None = None, ahora: datetime | None =
             "ganador_general": general[0]["etiqueta"] if general else None,
             "metodo": f"Temperatura prevista por cada modelo a 12 y 24 h, comparada con la mediana de las estaciones oficiales de altitud parecida (AEMET, XEMA y METAR) a ≤ {RADIO_KM} km, llevada a la altitud del lugar. "
                       f"MAE = error medio sin signo; sesgo > 0 = el modelo se pasa de caliente. Mínimo {min_n} comparaciones por modelo."}
+
+
+# ---------- fiabilidad: cuánto acierta aquí la previsión que se enseña ----------
+def lugar_verificado(lat: float, lon: float, max_km: float = 60) -> tuple[str, str, float] | None:
+    """(clave, nombre, km) del lugar verificado que representa el punto: un lugar extra a ≤ 5 km o el principal más cercano a ≤ max_km."""
+    ext = sorted((sources.haversine(lat, lon, e["lat"], e["lon"]), k, e["nombre"]) for k, e in extras().items())
+    if ext and ext[0][0] <= 5:
+        return ext[0][1], ext[0][2], round(ext[0][0], 1)
+    if not PLACES:
+        return None
+    p = min(PLACES, key=lambda x: sources.haversine(lat, lon, x.lat, x.lon))
+    d = sources.haversine(lat, lon, p.lat, p.lon)
+    return (p.slug, p.name, round(d, 1)) if d <= max_km else None
+
+
+def _de(lista: list[dict], modelo: str) -> dict | None:
+    return next((x for x in lista if x["modelo"] == modelo), None)
+
+
+def fiabilidad(lugar: str, lead_h: int = 24) -> dict | None:
+    """Cuánto acierta la previsión de Guilda (la que se enseña) en un lugar verificado, en los últimos 30 días a `lead_h` h vista, frente a
+    estaciones oficiales: error típico de temperatura (°C) y viento (km/h), % de horas en que acierta si llueve o no, comparación con la
+    media simple de los modelos, el mejor modelo de cada variable y la puntuación de la probabilidad de lluvia. None sin datos."""
+    m = metricas([lugar], lead_h, 8)
+    v = m["ventanas"]["30d"]
+    out: dict = {"lead_h": lead_h, "dias": 30}
+    t, w, ll = (v[x]["oficial"] for x in ("temperatura", "viento", "lluvia"))
+    if (g := _de(t, "guilda")):
+        med = _de(t, "media")
+        out["temperatura"] = {"error_temp_c": round(g["mae"], 1), "sesgo_temp_c": round(g["sesgo"], 1), "n": g["n"],
+                              "mejora_vs_media_temp_c": round(med["mae"] - g["mae"], 2) if med else None}
+    if (g := _de(w, "guilda")):
+        med = _de(w, "media")
+        out["viento"] = {"error_viento_kmh": round(g["mae"] * 3.6), "n": g["n"],
+                         "mejora_vs_media_viento_kmh": round((med["mae"] - g["mae"]) * 3.6, 1) if med else None}
+    if (g := _de(ll, "guilda")):
+        med = _de(ll, "media")
+        out["lluvia"] = {"acierto_lluvia_pct": g.get("acierto_lluvia_pct"), "n": g["n"],
+                         "acierto_media_simple_pct": med.get("acierto_lluvia_pct") if med else None}
+    reales = {var: [x for x in v[var]["oficial"] if x["modelo"] in openmeteo.MODELS] for var in ("temperatura", "viento", "lluvia")}
+    out["mejor_modelo"] = {var: (sorted(xs, key=lambda x: -(x.get("acierto_lluvia_pct") or 0))[0]["etiqueta"] if var == "lluvia" else xs[0]["etiqueta"])
+                           for var, xs in reales.items() if xs}
+    p = m.get("probabilistica")
+    if p:
+        out["probabilidad_lluvia"] = {k: p.get(k) for k in ("bss", "brier", "n") if k in p}
+    if not any(k in out for k in ("temperatura", "viento", "lluvia")):
+        return None
+    return out
+
+
+def frase_fiabilidad(f: dict | None) -> str | None:
+    """«Aquí, a 24 h, la temperatura suele fallar ±1,2 °C, el viento ±6 km/h y acierta si llueve o no el 88 % de las horas»."""
+    if not f:
+        return None
+    partes = []
+    if f.get("temperatura"):
+        partes.append(f"la temperatura suele fallar ±{f['temperatura']['error_temp_c']:.1f} °C".replace(".", ","))
+    if f.get("viento"):
+        partes.append(f"el viento ±{f['viento']['error_viento_kmh']} km/h")
+    if (f.get("lluvia") or {}).get("acierto_lluvia_pct") is not None:
+        partes.append(f"acierta si llueve o no el {f['lluvia']['acierto_lluvia_pct']} % de las horas")
+    if not partes:
+        return None
+    t = ", ".join(partes[:-1]) + (" y " if len(partes) > 1 else "") + partes[-1]
+    return f"Aquí, a {f['lead_h']} h vista, {t} (últimos {f['dias']} días)."
