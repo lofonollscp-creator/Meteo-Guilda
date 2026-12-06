@@ -38,6 +38,7 @@ from . import energia as energia_mod
 from . import montana as montana_mod
 from . import activacion, alertas, clima, es_vhf, mar_parte, mis_actividades, aprs_vivo, conversaciones, descargas, diario, momento, partes, reportes, rutas_guardadas, qsl_servicios, salidas
 from . import mar as mar_mod
+from . import salida_directo
 from . import comparar as comparar_mod
 from . import cuota as cuota_mod
 from .cuota import cuota as cuota_om, hook_antes as _cuota_antes, hook_despues as _cuota_despues
@@ -408,6 +409,7 @@ app.include_router(energia_mod.router)
 app.include_router(luz_historico.router)
 app.include_router(radiodifusion.router)
 app.include_router(radio_practica.router)
+app.include_router(salida_directo.router)
 app.include_router(consumo_luz_mod.router)
 app.include_router(montana_mod.router)
 app.include_router(reportes.router)

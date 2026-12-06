@@ -390,6 +390,14 @@ async def add_radio_favorite(ctx: Context, kind: Literal["repetidor", "emisora"]
 
 
 @mcp.tool()
+async def outing_live(lat: float, lon: float, until: str | None = None) -> dict:
+    """Salida en directo (lo que muestra la Live Activity de la app): lluvia de la próxima hora cada 15 min, viento y rachas ahora,
+    minutos de luz que quedan, avisos oficiales en el punto y una frase corta con el nivel (ok|atencion|peligro).
+    until: hora prevista de llegada (ISO) para saber si llegarás con luz."""
+    return await _call("GET", "/api/salida/directo", params={"lat": lat, "lon": lon, "hasta": until})
+
+
+@mcp.tool()
 async def service_status() -> dict:
     """Estado de Radio Guilda en lenguaje llano: si las previsiones salen de datos guardados (cuota de Open-Meteo), coberturas de radio
     pendientes, repetidores y APRS. Úsalo cuando algo parezca desactualizado."""
