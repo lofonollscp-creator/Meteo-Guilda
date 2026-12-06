@@ -159,6 +159,8 @@ def para_punto(avisos: list[dict] | None, lat: float, lon: float) -> dict:
     """Avisos que afectan al punto + enlaces oficiales. `disponible` es False cuando no hay clave o falló la descarga (no es lo mismo que «sin avisos»)."""
     res = {"disponible": avisos is not None, "avisos": [], "enlaces": enlaces(lat, lon), "fuente": "AEMET (Meteoalerta)"}
     for a in avisos or []:
+        if a.get("severidad") == "minor" or "nivel verde" in (a.get("evento") or "").lower():
+            continue                                    # verde (Meteoalerta «Minor»): sin riesgo, no es un aviso
         if any(in_polygon(lat, lon, r) for r in a["poligonos"]):
             res["avisos"].append({k: v for k, v in a.items() if k != "poligonos"} | {"color": COLOR.get(a["nivel"], "amarillo")})
     res["avisos"].sort(key=lambda a: -a["nivel"])
