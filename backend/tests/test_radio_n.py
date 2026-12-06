@@ -41,6 +41,11 @@ def test_api_estado(cli, mini):  # noqa: F811
     assert r["estimado_pct"] > 0 and r["puntos"][-1][2] == 101.4
 
 
+def test_ruta_con_rds(mini):  # noqa: F811
+    r = rd.compactar(rd.sintonizar([(42.7, 2.95), (42.72, 3.0)], "France Inter", 2))
+    assert r["rds"] == {"87.6": "INTER"} and r["cambios"][0]["rds"] == "INTER"
+
+
 async def test_cola_rapida(monkeypatch):
     monkeypatch.setattr(rd, "_cob", {})
     rd._cola.clear()
