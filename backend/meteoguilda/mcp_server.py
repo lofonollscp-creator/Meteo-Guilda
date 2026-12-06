@@ -398,10 +398,11 @@ async def find_radio_station(name: str, lat: float | None = None, lon: float | N
 
 
 @mcp.tool()
-async def radio_station_along_route(coords: list[list[float]], station: str | None = None, step_km: float = 5) -> dict:
+async def radio_station_along_route(coords: list[list[float]], station: str | None = None, step_km: float = 5, compact: bool = False) -> dict:
     """Sintoniza por el camino: coords [[lat, lon], …] de la ruta. Con station, en qué frecuencia FM oírla en cada tramo y dónde cambiar
-    (cambios: desde_km, hasta_km, mhz, centro); sin station, qué radios se oyen en más parte del recorrido."""
-    return await _call("POST", "/api/radiodifusion/ruta", json={"coords": coords, "radio": station, "paso_km": step_km})
+    (cambios: desde_km, hasta_km, mhz, centro); sin station, qué radios se oyen en más parte del recorrido. compact=True (con station)
+    devuelve puntos [lat, lon, MHz|null] para guiar sin conexión (modo coche de la app)."""
+    return await _call("POST", "/api/radiodifusion/ruta", json={"coords": coords, "radio": station, "paso_km": step_km, "compacto": compact})
 
 
 @mcp.tool()
@@ -419,9 +420,37 @@ async def propose_repeater(ctx: Context, action: Literal["nuevo", "corregir", "b
 
 
 @mcp.tool()
-async def my_repeater_proposals(ctx: Context) -> dict:
-    """Tus propuestas de repetidores y su estado (pendiente, aprobada, rechazada). Requiere OAuth."""
-    return await _as(_need_who(ctx), "GET", "/api/repetidores/propuestas/mias")
+async def my_repeater_proposals(ctx: Context, since: str | None = None) -> dict:
+    """Tus propuestas de repetidores y su estado (pendiente, aprobada, rechazada). Con since (ISO 8601), solo las revisadas después.
+    `revisor` indica si tu cuenta puede revisar las de los demás. Requiere OAuth."""
+    return await _as(_need_who(ctx), "GET", "/api/repetidores/propuestas/mias", params={"desde": since} if since else None)
+
+
+@mcp.tool()
+async def review_repeater_proposals(ctx: Context) -> dict:
+    """Propuestas de repetidores pendientes de revisar. Solo cuentas de revisión (MG_ADMIN_SUBS). Requiere OAuth."""
+    return await _as(_need_who(ctx), "GET", "/api/repetidores/propuestas/revision")
+
+
+@mcp.tool()
+async def resolve_repeater_proposal(ctx: Context, proposal_id: int, approve: bool, note: str | None = None) -> dict:
+    """Aprueba (publica el repetidor con source «Comunidad» y avisa por push a quien lo propuso) o rechaza una propuesta.
+    Solo cuentas de revisión. Requiere OAuth."""
+    return await _as(_need_who(ctx), "POST", f"/api/repetidores/propuestas/revision/{proposal_id}", json={"aprobar": approve, "nota": note})
+
+
+@mcp.tool()
+async def fm_radio_memories(lat: float, lon: float, stations: list[str] | None = None, favorites: bool = False,
+                            max_km: float = 80, format: Literal["json", "chirp"] = "json", ctx: Context = None) -> dict | str:
+    """Radios FM para programar en la emisora o el receptor (canales WFM de solo recepción): de las emisoras dadas (stations), de tus
+    radios favoritas (favorites=True, requiere OAuth) o, sin nada, las que se oyen en lat/lon. format=chirp devuelve el CSV de CHIRP."""
+    prm = {"lat": lat, "lon": lon, "km": max_km, "formato": format}
+    if stations:
+        prm["radios"] = ",".join(stations)[:600]
+    if favorites:
+        prm["favoritas"] = "true"
+        return await _as(_need_who(ctx), "GET", "/api/radiodifusion/memorias", params=prm)
+    return await _call("GET", "/api/radiodifusion/memorias", params=prm)
 
 
 @mcp.tool()

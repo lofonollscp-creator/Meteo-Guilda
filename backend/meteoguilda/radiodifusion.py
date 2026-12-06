@@ -500,6 +500,66 @@ def sintonizar(coords: list[tuple[float, float]], q: str | None, paso_km: float 
                     + (f" {len(faltan)} centros aún sin cobertura calculada: vuelve a mirar en un rato." if faltan else "")}
 
 
+# ---------- memorias FM para la radio (CHIRP) ----------
+CHIRP_FM_COLS = ["Location", "Name", "Frequency", "Duplex", "Offset", "Tone", "rToneFreq", "cToneFreq", "DtcsCode", "DtcsPolarity",
+                 "RxDtcsCode", "CrossMode", "Mode", "TStep", "Skip", "Power", "Comment", "URCALL", "RPT1CALL", "RPT2CALL", "DVCODE"]
+
+
+def memorias_fm(lat: float, lon: float, radios: list[str] | None = None, km_max: float = 80, limite: int = 60) -> dict:
+    """Frecuencias de radio FM para programar en la emisora o el receptor: de las radios pedidas, la que llega aquí (o la más
+    cercana); sin radios, todas las que se oyen aquí según la cobertura estimada."""
+    filas, vistas = [], set()
+    if radios:
+        for q in radios[:30]:
+            b = buscar(q, lat, lon, km_max, 1)
+            if not b["radios"]:
+                continue
+            r = b["radios"][0]
+            fm = [x for x in r["fm"] if x["llega"]][:2] or r["fm"][:1]
+            for x in fm:
+                if x["mhz"] in vistas:
+                    continue
+                vistas.add(x["mhz"])
+                filas.append({"radio": r["radio"], "mhz": x["mhz"], "rds": x.get("rds"), "centro": x.get("centro"),
+                              "dist_km": x.get("dist_km"), "llega": x["llega"]})
+    else:
+        p = punto(lat, lon)
+        p.pop("_faltan", None)
+        for x in p["frecuencias"]:
+            filas.append({"radio": x.get("nombre") or x.get("red") or "FM", "mhz": x["mhz"], "rds": x.get("rds"),
+                          "centro": x.get("centro"), "dist_km": x.get("dist_km"), "llega": True})
+    filas = sorted(filas, key=lambda f: f["mhz"])[:limite]
+    return {"frecuencias": filas, "total": len(filas),
+            "nota": "Canales de solo recepción (WFM, sin transmisión). Frecuencias oficiales y cobertura estimada: puede que alguna "
+                    "no se oiga dentro de casa o en valles."}
+
+
+def _nombre_canal(f: dict) -> str:
+    n = (f.get("rds") or f.get("radio") or "FM").strip()
+    return unicodedata.normalize("NFKD", n).encode("ascii", "ignore").decode()[:8].upper() or "FM"
+
+
+def chirp_fm_csv(filas: list[dict]) -> str:
+    import csv
+    import io
+    out = io.StringIO()
+    w = csv.writer(out, lineterminator="\r\n")
+    w.writerow(CHIRP_FM_COLS)
+    for n, f in enumerate(filas):
+        w.writerow([n, _nombre_canal(f), f"{f['mhz']:.6f}", "off", "0.000000", "", "88.5", "88.5", "023", "NN", "023", "Tone->Tone",
+                    "WFM", "50.00", "", "", " ".join(str(x) for x in (f.get("radio"), f.get("centro")) if x)[:60], "", "", "", ""])
+    return out.getvalue()
+
+
+def compactar(r: dict) -> dict:
+    """Ruta para el modo coche, sin conexión: puntos [lat, lon, MHz|null] y cambios, sin el resto."""
+    if not r.get("encontrada"):
+        return r
+    return {"radio": r["radio"], "encontrada": True, "distancia_km": r["distancia_km"], "cobertura_pct": r["cobertura_pct"],
+            "cambios": r["cambios"], "dab": r["dab"], "puntos": [[t["lat"], t["lon"], t["mhz"]] for t in r["tramos"]],
+            "sin_calcular": r["sin_calcular"]}
+
+
 def sitio(sid: str) -> dict | None:
     s = _por_id().get(sid)
     return _ficha(s) if s else None
@@ -574,6 +634,7 @@ class SintonizarIn(BaseModel):
     ruta_id: int | None = None
     radio: str | None = Field(None, max_length=60)
     paso_km: float = Field(5, ge=1, le=20)
+    compacto: bool = False
 
 
 @router.post("/api/radiodifusion/ruta")
@@ -584,7 +645,33 @@ async def ruta_api(request: Request, req: SintonizarIn):
     from .radio_practica import RutaRadioIn, _coords
     limit(request, "point")
     c = _coords(request, RutaRadioIn(coords=req.coords, ruta_id=req.ruta_id))
-    return await asyncio.to_thread(sintonizar, c, (req.radio or "").strip() or None, req.paso_km)
+    out = await asyncio.to_thread(sintonizar, c, (req.radio or "").strip() or None, req.paso_km)
+    return compactar(out) if req.compacto else out
+
+
+@router.get("/api/radiodifusion/memorias")
+async def memorias_api(request: Request, lat: float = Query(ge=-90, le=90), lon: float = Query(ge=-180, le=180),
+                       radios: str | None = Query(None, max_length=600), favoritas: bool = False, km: float = Query(80, ge=5, le=300),
+                       formato: str = Query("json", pattern="^(json|chirp)$")):
+    """Radios FM para programar en la emisora o el receptor (CSV de CHIRP, canales WFM de solo recepción): las radios indicadas
+    (radios = nombres separados por comas), tus radios favoritas (favoritas=true, requiere sesión) o, sin nada, las que se oyen aquí."""
+    from fastapi import Response
+
+    from .main import limit
+    limit(request, "point")
+    lista = [x.strip() for x in (radios or "").split(",") if x.strip()] or None
+    if favoritas:
+        from .account import current
+        from .radio_practica import de_persona
+        favs = await asyncio.to_thread(de_persona, current(request)["sub"])
+        lista = (lista or []) + [f["ref"] for f in favs if f["tipo"] == "radio"]
+        if not lista:
+            raise HTTPException(404, "Aún no tienes radios favoritas")
+    out = await asyncio.to_thread(memorias_fm, lat, lon, lista, km)
+    if formato == "chirp":
+        return Response(content=chirp_fm_csv(out["frecuencias"]), media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": 'attachment; filename="radios-fm-chirp.csv"'})
+    return out
 
 
 @router.get("/api/radiodifusion/resumen")
