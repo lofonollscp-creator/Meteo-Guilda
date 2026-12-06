@@ -295,3 +295,14 @@ CREATE TABLE IF NOT EXISTS radiodifusion_cobertura (
   radio_km      REAL,
   calculada_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Favoritos de radio de cada persona: repetidores (ref = id) y centros emisores FM/DAB+ (ref = id del sitio). Ver radio_practica.py
+CREATE TABLE IF NOT EXISTS radio_favoritos (
+  id      BIGSERIAL PRIMARY KEY,
+  sub     TEXT NOT NULL,
+  tipo    TEXT NOT NULL CHECK (tipo IN ('repetidor', 'emisora')),
+  ref     TEXT NOT NULL,
+  nombre  TEXT,
+  creado  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (sub, tipo, ref)
+);

@@ -31,8 +31,8 @@ from . import openmeteo, radio
 from .db import pool
 
 log = logging.getLogger("meteoguilda.radiodifusion")
-POR_CICLO = 20
-PAUSA_S = 15
+POR_CICLO = 120
+PAUSA_S = 3
 MAX_COLA = 200
 _cola: deque[str] = deque()
 _cob: dict[str, dict] | None = None          # sitio → {"anillo": [[lat, lon], …], "radio_km": x}

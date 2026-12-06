@@ -221,6 +221,8 @@ def delete_me(request: Request):
     push.borrar_de(user["sub"])          # dispositivos de notificaciones
     alertas.borrar_de(user["sub"])       # alertas de radio y salidas, sus límites y lo enviado
     rutas_guardadas.borrar_de(user["sub"])
+    from . import radio_practica
+    radio_practica.borrar_de(user["sub"])    # favoritos de radio
     qsl_servicios.borrar_de(user["sub"])     # credenciales de LoTW, eQSL y QRZ
     from . import verif
     verif.borrar_de(user["sub"])             # lugares extra que pidió verificar

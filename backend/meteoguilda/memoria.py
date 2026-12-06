@@ -148,13 +148,14 @@ def contexto(sub: str) -> str:
 @router.get("/api/me/datos")
 def exportar(request: Request):
     """Acceso y portabilidad (art. 15 y 20 RGPD): todo lo que el servicio guarda de la persona, en JSON descargable. Las claves de API no se devuelven."""
-    from . import push
+    from . import push, radio_practica
     user = account.current(request)
     s, keys = account.load(user["sub"])
     cuerpo = {"generado": datetime.now(timezone.utc).isoformat(), "cuenta": {"email": user.get("email")},
               "ajustes": {k: s.get(k) for k in ("ai_enabled", "provider", "model", "home")}, "claves_guardadas": sorted(keys),
               "memoria": _estado(user["sub"]), "notificaciones": push.datos_de(user["sub"]), "avisos_personalizados": reglas.de_persona(user["sub"]),
               "alertas_radio_y_salidas": alertas.exportar_de(user["sub"]), "rutas_guardadas": rutas_guardadas.de_persona(user["sub"]),
+              "favoritos_radio": radio_practica.de_persona(user["sub"]),
               "conversaciones_asistente": conversaciones.de_persona(user["sub"]),
               "partes_de_salida": partes.de_persona(user["sub"]), "diario_de_salidas": diario.de_persona(user["sub"]),
               "actividades": mis_actividades.de_persona(user["sub"]),
