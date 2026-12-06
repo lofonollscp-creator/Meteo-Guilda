@@ -5,6 +5,7 @@ import asyncio
 import pytest
 
 from meteoguilda import radiodifusion as rd
+from tests.test_api import api  # noqa: F401
 from tests.test_mcp_herramientas_be import api_simulada  # noqa: F401
 from tests.test_radio_fuentes import SITIOS, mini  # noqa: F401
 from tests.test_v04 import cli  # noqa: F401
