@@ -75,6 +75,8 @@ EXACTO: dict[str, str] = {
     "No conozco ninguna radio con ese nombre": "I don't know any radio station with that name",
     "No existe esa propuesta": "That proposal does not exist",
     "Esa propuesta ya está revisada": "That proposal has already been reviewed",
+    "Solo las cuentas de revisión pueden ver y resolver propuestas": "Only reviewer accounts can see and resolve proposals",
+    "Aún no tienes radios favoritas": "You have no favourite stations yet",
     "Indica la posición (lat/lon o localizador)": "Give the position (lat/lon or locator)",
     "Este repetidor no está en BrandMeister": "This repeater is not on BrandMeister",
     "BrandMeister no responde ahora": "BrandMeister is not responding right now",
