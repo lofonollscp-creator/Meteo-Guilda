@@ -4,6 +4,7 @@ import io
 
 from meteoguilda import db, mcp_server, radio, radio_practica as rp, radiodifusion
 from meteoguilda import assistant_tools as at
+from tests.test_api import api  # noqa: F401
 from tests.test_mcp_herramientas_be import api_simulada  # noqa: F401
 from tests.test_v04 import cli  # noqa: F401
 
