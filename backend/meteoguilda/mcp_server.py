@@ -471,7 +471,7 @@ async def service_status() -> dict:
 @mcp.tool()
 async def broadcast_radio_at(lat: float, lon: float, mhz: float | None = None) -> dict:
     """Radio FM en un punto (España y Francia): qué emisoras se oyen según la cobertura estimada de cada centro emisor, los centros
-    cercanos y, con mhz, quién emite en esa frecuencia por la zona. España con frecuencia, red y potencia; Francia solo sitios (ANFR)."""
+    cercanos y, con mhz, quién emite en esa frecuencia por la zona. España con frecuencia, red y potencia; Francia con radio, frecuencia y potencia (Arcom) y sitios sin frecuencias (ANFR)."""
     return await _call("GET", "/api/radiodifusion/punto", params={"lat": lat, "lon": lon, "mhz": mhz})
 
 

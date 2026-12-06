@@ -601,7 +601,7 @@ def _bb(s: str):
 @router.get("/api/radiodifusion/mapa")
 async def mapa_api(request: Request, bbox: str, tipo: str = Query("fm", pattern="^(fm|dab|todos)$")):
     """Centros emisores de radio FM / DAB+ de la zona (bbox = sur,oeste,norte,este; máx. 6°) con su cobertura estimada ([[lat, lon], …]).
-    España: frecuencias, red (FM local, RNE, Catalunya Ràdio) y potencia; Francia: sitios con cuántos emisores FM y DAB+ (ANFR)."""
+    España: frecuencias, red (FM local, RNE, Catalunya Ràdio) y potencia; Francia: radio, frecuencia, RDS, potencia y bloques DAB+ (Arcom); sitios solo de la ANFR sin frecuencias."""
     from .main import limit
     limit(request, "point")
     out = await asyncio.to_thread(mapa, _bb(bbox), tipo)
