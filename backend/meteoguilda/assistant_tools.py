@@ -91,7 +91,7 @@ CATALOGO: dict[str, tuple[str, str]] = {
     "favoritos_radio": ("Tus repetidores y emisoras FAVORITOS (y si los DMR están conectados a BrandMeister); con accion=anadir e indicativo "
                         "guarda un repetidor, y con emisora guarda una radio (RAC1, France Inter…).", "accion (ver|anadir), indicativo o emisora"),
     "buscar_radio": ("BUSCAR UNA RADIO por su nombre (RAC1, Catalunya Ràdio, Cadena SER, France Inter, Canal Sur…): en qué frecuencia "
-                     "FM o bloque DAB+ se oye cerca de un lugar y si llega.", "emisora, lugar (opcional)"),
+                     "FM o bloque DAB+ se oye cerca de un lugar y si llega (estado llega, probable si aún no está calculada, improbable o no_llega).", "emisora, lugar (opcional)"),
     "sintonizar_ruta": ("SINTONIZA POR EL CAMINO: en qué frecuencia oír una radio en cada tramo de una ruta y dónde cambiar; sin emisora, "
                         "qué radios se oyen en más parte del camino.", "emisora (opcional), ruta_guardada (nombre) o desde, vias, hasta"),
     "proponer_repetidor": ("PROPONER un repetidor nuevo, corregir uno (frecuencia, subtono…) o avisar de una baja; lo revisa la "
@@ -99,9 +99,15 @@ CATALOGO: dict[str, tuple[str, str]] = {
                            "subtono, modo, localizador o lugar, comentario"),
     "memorias_fm": ("RADIOS FM PARA PROGRAMAR en la emisora o el receptor (canales de solo recepción): de las emisoras que digas, de tus "
                     "radios favoritas o las que se oyen en un lugar; en la app se descargan en CSV de CHIRP.", "lugar, emisoras (separadas por comas) o favoritas=sí"),
-    "mis_propuestas": ("Tus PROPUESTAS DE REPETIDORES y en qué estado están (pendiente, aprobada, rechazada) y la nota de la revisión.", ""),
-    "revisar_propuestas": ("REVISAR PROPUESTAS de repetidores de la comunidad (solo cuentas de revisión): sin id, lista las pendientes; "
-                           "con id y aprobar=sí|no, la resuelve (publica el repetidor y avisa a quien la hizo).", "id, aprobar (sí|no), nota"),
+    "nombrar_emisora": ("PROPONER QUÉ RADIO ES una FM sin nombre en los datos oficiales («el 87.7 en Sabadell es RAC1»): se publica al "
+                        "revisarla y entonces se encuentra al buscar la radio.", "frecuencia (MHz), nombre, lugar (opcional), comentario"),
+    "datos_radio": ("DE CUÁNDO SON LOS DATOS DE RADIO FM/DAB+: última comprobación de la Arcom (Francia, cada mes) y del MTDFP "
+                    "(España), emisores nuevos y bajas aplicados y próxima comprobación.", ""),
+    "mis_propuestas": ("Tus PROPUESTAS DE REPETIDORES y de NOMBRES DE EMISORAS y en qué estado están (pendiente, aprobada, rechazada) y la "
+                       "nota de la revisión.", ""),
+    "revisar_propuestas": ("REVISAR PROPUESTAS de la comunidad, repetidores y nombres de emisoras (solo cuentas de revisión): sin id, lista "
+                           "las pendientes; con id (número para repetidores, «n» + número para nombres de emisora) y aprobar=sí|no, la "
+                           "resuelve (la publica y avisa a quien la hizo).", "id, aprobar (sí|no), nota"),
     "estado_servicio": ("ESTADO DEL SERVICIO: si las previsiones salen de datos guardados (límite de Open-Meteo), coberturas de radio "
                         "pendientes, repetidores y APRS. Úsala si algo parece viejo o falla.", ""),
     "salida_directo": ("SALIDA EN DIRECTO («estoy fuera, ¿cómo va?»): lluvia de la próxima hora, rachas ahora, minutos de luz que quedan, "
@@ -837,16 +843,41 @@ async def ejecutar(env: Entorno, nombre: str, a: dict) -> dict:
             return {**out, "ok": True, "resultado": {k: v for k, v in r.items() if k != "tramos"}}
         if nombre == "mis_propuestas":
             r = await _api(env, "GET", "/api/repetidores/propuestas/mias", cuenta=True)
-            return {**out, "ok": True, "resultado": {**r, "propuestas": r["propuestas"][:20]}}
+            n = await _api(env, "GET", "/api/radiodifusion/nombres/mias", cuenta=True)
+            return {**out, "ok": True, "resultado": {**r, "propuestas": r["propuestas"][:20], "nombres_emisoras": n["propuestas"][:20]}}
         if nombre == "revisar_propuestas":
             if a.get("id") in (None, ""):
                 r = await _api(env, "GET", "/api/repetidores/propuestas/revision", cuenta=True)
-                return {**out, "ok": True, "resultado": {"pendientes": len(r["propuestas"]), "propuestas": r["propuestas"][:15]}}
+                n = await _api(env, "GET", "/api/radiodifusion/nombres/revision", cuenta=True)
+                return {**out, "ok": True, "resultado": {"pendientes": len(r["propuestas"]) + len(n["propuestas"]),
+                                                         "propuestas": r["propuestas"][:15],
+                                                         "nombres_emisoras": [{**x, "id": f"n{x['id']}"} for x in n["propuestas"][:15]]}}
             si = str(a.get("aprobar") or "").strip().lower()
             if si not in ("sí", "si", "true", "1", "no", "false", "0"):
                 raise ErrorHerramienta("Dime si la apruebas o la rechazas")
-            r = await _api(env, "POST", f"/api/repetidores/propuestas/revision/{int(_num_es(a['id']))}", cuenta=True,
+            ident = str(a["id"]).strip().lower()
+            ruta = (f"/api/radiodifusion/nombres/revision/{int(_num_es(ident[1:]))}" if ident.startswith("n")
+                    else f"/api/repetidores/propuestas/revision/{int(_num_es(ident))}")
+            r = await _api(env, "POST", ruta, cuenta=True,
                            json={"aprobar": si in ("sí", "si", "true", "1"), "nota": str(a.get("nota") or "")[:300] or None})
+            return {**out, "ok": True, "resultado": r}
+        if nombre == "datos_radio":
+            r = await _api(env, "GET", "/api/radiodifusion/actualizacion")
+            return {**out, "ok": True, "resultado": {k: v for k, v in r.items() if k != "fuentes_datos"}}
+        if nombre == "nombrar_emisora":
+            if not env.sub:
+                raise ErrorHerramienta("Para proponer el nombre de una emisora hay que iniciar sesión")
+            nom = " ".join(str(a.get("nombre") or a.get("emisora") or "").split())
+            if len(nom) < 2 or not a.get("frecuencia"):
+                raise ErrorHerramienta("Dime la frecuencia y qué radio es")
+            body: dict = {"mhz": _num_es(a["frecuencia"]), "nombre": nom[:40], "comentario": str(a.get("comentario") or "")[:500] or None}
+            if a.get("sitio"):
+                body["sitio"] = str(a["sitio"])[:40]
+            else:
+                p = await resolver(env, a.get("lugar") or (env.viendo or env.casa))
+                body |= {"lat": p["lat"], "lon": p["lon"]}
+                out["lugar"] = p["name"]
+            r = await _api(env, "POST", "/api/radiodifusion/nombres", cuenta=True, json=body)
             return {**out, "ok": True, "resultado": r}
         if nombre == "proponer_repetidor":
             if not env.sub:
@@ -1169,7 +1200,7 @@ async def ejecutar(env: Entorno, nombre: str, a: dict) -> dict:
             r = await _api(env, "GET", "/api/radiodifusion/punto", params=prm)
             r = {**r, "llegan": [{k: x.get(k) for k in ("nombre", "pais", "dist_km", "emisoras", "n_fm")} for x in (r.get("llegan") or [])[:8]],
                  "cercanos": [{k: x.get(k) for k in ("nombre", "pais", "dist_km", "n_fm", "n_dab")} for x in (r.get("cercanos") or [])[:6]],
-                 "frecuencias": (r.get("frecuencias") or [])[:40]}
+                 "frecuencias": (r.get("frecuencias") or [])[:40], "probables": (r.get("probables") or [])[:20]}
         elif nombre == "radio_dab":
             r = await _api(env, "GET", "/api/radiodifusion/dab", params=c)
         elif nombre == "memorias_radio":
@@ -1270,7 +1301,7 @@ def respuesta_para_modelo(llamadas: list[dict], res: list[dict], ultima: bool) -
 
 ETIQUETAS = {"buscar_lugar": "Búsqueda de lugar", "prevision": "Previsión de modelos", "avisos": "Avisos oficiales", "prediccion_oficial": "Predicción oficial", "aire": "Calidad del aire",
              "mar": "Estado del mar", "comparar": "Comparación", "actividad": "Ventanas de actividad", "ruta": "Ruta con meteo",
-             "observaciones": "Estaciones cercanas", "propagacion": "Propagación VHF", "condiciones_hf": "Condiciones HF", "repetidores": "Repetidores", "cobertura_radio": "Cobertura de repetidores", "radio_fm": "Radio FM", "estado_servicio": "Estado del servicio", "salida_directo": "Salida en directo", "memorias_radio": "Memorias de radio", "radio_ruta": "Radio por el camino", "favoritos_radio": "Favoritos de radio", "buscar_radio": "Buscar radio", "sintonizar_ruta": "Sintoniza por el camino", "proponer_repetidor": "Proponer repetidor", "memorias_fm": "Radios FM para la emisora", "mis_propuestas": "Mis propuestas", "revisar_propuestas": "Revisar propuestas", "radio_dab": "Radio DAB+", "repetidor_bm": "BrandMeister", "enlace_radio": "Perfil de enlace", "calculadora_radio": "Calculadora de radio",
+             "observaciones": "Estaciones cercanas", "propagacion": "Propagación VHF", "condiciones_hf": "Condiciones HF", "repetidores": "Repetidores", "cobertura_radio": "Cobertura de repetidores", "radio_fm": "Radio FM", "estado_servicio": "Estado del servicio", "salida_directo": "Salida en directo", "memorias_radio": "Memorias de radio", "radio_ruta": "Radio por el camino", "favoritos_radio": "Favoritos de radio", "buscar_radio": "Buscar radio", "sintonizar_ruta": "Sintoniza por el camino", "proponer_repetidor": "Proponer repetidor", "memorias_fm": "Radios FM para la emisora", "mis_propuestas": "Mis propuestas", "nombrar_emisora": "Nombrar emisora", "datos_radio": "Datos de radio", "revisar_propuestas": "Revisar propuestas", "radio_dab": "Radio DAB+", "repetidor_bm": "BrandMeister", "enlace_radio": "Perfil de enlace", "calculadora_radio": "Calculadora de radio",
              "satelites": "Pasos de satélite", "astro": "Sol y luna", "portatil": "Operación portátil", "ventanas_radio": "Ventanas de radio",
              "locator": "Locator", "anotar_qso": "Anotar contacto", "probabilidades": "Probabilidades (conjuntos)",
              "proximas_horas": "Próximas 3 horas", "acierto_modelos": "Acierto de los modelos", "cluster_dx": "Clúster DX", "aprs_cerca": "APRS cercano",

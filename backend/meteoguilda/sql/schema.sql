@@ -63,6 +63,39 @@ CREATE TABLE IF NOT EXISTS repetidor_propuestas (
 CREATE INDEX IF NOT EXISTS rep_prop_sub ON repetidor_propuestas (sub);
 CREATE INDEX IF NOT EXISTS rep_prop_estado ON repetidor_propuestas (estado);
 
+-- Nombres de emisoras FM propuestos por la comunidad (las FM locales oficiales no dicen qué radio son); paquete N-radio
+CREATE TABLE IF NOT EXISTS radio_nombres (
+  id          BIGSERIAL PRIMARY KEY,
+  sub         TEXT NOT NULL,
+  sitio       TEXT NOT NULL,
+  mhz         DOUBLE PRECISION NOT NULL,
+  nombre      TEXT NOT NULL,
+  comentario  TEXT,
+  estado      TEXT NOT NULL DEFAULT 'pendiente' CHECK (estado IN ('pendiente', 'aprobada', 'rechazada')),
+  nota        TEXT,
+  creado      TIMESTAMPTZ NOT NULL DEFAULT now(),
+  revisado    TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS radio_nombres_sub ON radio_nombres (sub);
+CREATE INDEX IF NOT EXISTS radio_nombres_estado ON radio_nombres (estado);
+
+-- Datos de radio al día: última foto de cada fuente (Arcom: filas de emisores; MTDFP: fecha y tamaño de cada listado) y parches
+-- de la Arcom que se aplican sobre data/radiodifusion.json al arrancar (paquete N-radio)
+CREATE TABLE IF NOT EXISTS radiodifusion_fuentes (
+  fuente      TEXT PRIMARY KEY,
+  firma       JSONB NOT NULL,
+  comprobado  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  cambiado    TIMESTAMPTZ,
+  resumen     JSONB
+);
+CREATE TABLE IF NOT EXISTS radiodifusion_parches (
+  id          BIGSERIAL PRIMARY KEY,
+  ruta        TEXT NOT NULL,
+  accion      TEXT NOT NULL CHECK (accion IN ('alta', 'baja')),
+  emisor      JSONB NOT NULL,
+  detectado   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 -- Perfiles anónimos (clave secreta) para sincronizar favoritos y cuaderno entre dispositivos, API y MCP
 CREATE TABLE IF NOT EXISTS profiles (
   key_hash   TEXT PRIMARY KEY,

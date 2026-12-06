@@ -76,8 +76,10 @@ def test_buscar(mini):
 
 def test_sintonizar(mini):
     r = rd.sintonizar([(41.3, 2.0), (41.95, 2.3)], "Catalunya Ràdio", 10)
-    assert r["encontrada"] and r["radio"] == "Catalunya Ràdio" and 0 < r["cobertura_pct"] < 100
-    assert r["cambios"][0]["mhz"] == 102.8 and r["cambios"][-1]["mhz"] is None and r["sin_calcular"] == 1
+    assert r["encontrada"] and r["radio"] == "Catalunya Ràdio" and 0 < r["cobertura_pct"] <= 100
+    assert r["cambios"][0]["mhz"] == 102.8 and r["sin_calcular"] == 1
+    # Vic aún sin cobertura calculada: el final del camino va con la estimación provisional (marcada)
+    assert r["cambios"][-1]["mhz"] == 101.4 and r["tramos"][-1]["estimado"] and not r["tramos"][0]["estimado"] and r["estimado_pct"] > 0
     assert rd.sintonizar([(41.3, 2.0), (41.4, 2.1)], "nada de nada")["encontrada"] is False
     t = rd.sintonizar([(41.3, 2.0), (41.4, 2.1)], None, 5)
     assert {x["radio"] for x in t["radios"]} == {"Catalunya Ràdio", "RAC1"} and t["radios"][0]["pct_ruta"] == 100

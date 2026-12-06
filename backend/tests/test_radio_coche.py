@@ -104,8 +104,10 @@ async def test_asistente(monkeypatch):
             return {"frecuencias": [{"mhz": 87.7}] * 50, "total": 50, "nota": "x"}
         if path == "/api/repetidores/propuestas/revision":
             return {"propuestas": [{"id": 3}] * 20}
-        if path == "/api/repetidores/propuestas/mias":
+        if path in ("/api/repetidores/propuestas/mias", "/api/radiodifusion/nombres/mias"):
             return {"propuestas": [], "revisor": False}
+        if path == "/api/radiodifusion/nombres/revision":
+            return {"propuestas": [{"id": 8, "nombre": "RAC1", "mhz": 87.7}]}
         return {"id": 3, "estado": "rechazada"}
 
     async def res(env, q):
@@ -118,9 +120,10 @@ async def test_asistente(monkeypatch):
     r = await at.ejecutar(env, "memorias_fm", {"lugar": "Sabadell", "favoritas": "sí"})
     assert r["ok"] and llamadas[-1][2] is True and llamadas[-1][3]["favoritas"] == "true"
     r = await at.ejecutar(env, "mis_propuestas", {})
-    assert r["ok"] and llamadas[-1][1] == "/api/repetidores/propuestas/mias"
+    assert r["ok"] and [x[1] for x in llamadas[-2:]] == ["/api/repetidores/propuestas/mias", "/api/radiodifusion/nombres/mias"]
     r = await at.ejecutar(env, "revisar_propuestas", {})
-    assert r["ok"] and r["resultado"]["pendientes"] == 20 and len(r["resultado"]["propuestas"]) == 15
+    assert r["ok"] and r["resultado"]["pendientes"] == 21 and len(r["resultado"]["propuestas"]) == 15
+    assert r["resultado"]["nombres_emisoras"][0]["id"] == "n8"
     r = await at.ejecutar(env, "revisar_propuestas", {"id": "3", "aprobar": "no", "nota": "Duplicado"})
     assert r["ok"] and llamadas[-1][1] == "/api/repetidores/propuestas/revision/3" and llamadas[-1][3]["aprobar"] is False
     r = await at.ejecutar(env, "revisar_propuestas", {"id": "3", "aprobar": "quizá"})

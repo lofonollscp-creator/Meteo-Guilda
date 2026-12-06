@@ -44,7 +44,7 @@ from . import cuota as cuota_mod
 from .cuota import cuota as cuota_om, hook_antes as _cuota_antes, hook_despues as _cuota_despues
 from . import seguridad
 from . import errores_en, textos_en
-from . import assistant_tools, account, activities, airq, auth, oauth, sources, ai, astro, db, geocode, logbook, openmeteo, portable, qc, luz_historico, radio, radio_calc, radio_dmr, radiodifusion, radio_practica, repetidor_propuestas, repeater_sources, routing, satellites, store
+from . import assistant_tools, account, activities, airq, auth, oauth, sources, ai, astro, db, geocode, logbook, openmeteo, portable, qc, luz_historico, radio, radio_calc, radio_dmr, radiodifusion, radio_actualizacion, radio_nombres, radio_practica, repetidor_propuestas, repeater_sources, routing, satellites, store
 from .places import BY_SLUG, PLACES, Place
 
 log = logging.getLogger("api")
@@ -292,6 +292,10 @@ async def repeaters_loop(http: httpx.AsyncClient):
         except Exception as e:  # noqa: BLE001
             log.warning("coberturas: %s", e)
         try:
+            await asyncio.to_thread(radio_nombres.aplicar)
+        except Exception as e:  # noqa: BLE001
+            log.warning("nombres de emisoras: %s", e)
+        try:
             n = await radiodifusion.rellenar(http)
             if n:
                 log.info("coberturas FM/DAB+: %s", n)
@@ -366,6 +370,8 @@ async def lifespan(app: FastAPI):
         tasks.append(asyncio.create_task(esquema_loop()))
     if not tasks:                    # con base: recupera lo gastado de Open-Meteo antes del reinicio
         await asyncio.to_thread(cuota_mod.cargar)
+        await asyncio.to_thread(radio_actualizacion.aplicar_parches)   # cambios de la Arcom desde que se generaron los datos
+        await asyncio.to_thread(radio_nombres.aplicar)     # nombres de emisoras aprobados por la comunidad
     tasks.append(asyncio.create_task(cuota_loop()))
     app.state.fuentes_alertas = fuentes_alertas(app.state.http)
     for problema in configuracion.avisos():
@@ -378,6 +384,8 @@ async def lifespan(app: FastAPI):
                                                     app.state.fuentes_alertas))))      # notificaciones push (un solo proceso: el que tiene MG_PREGEN)
     if os.environ.get("MG_REPEATERS_SYNC") == "1":
         tasks.append(asyncio.create_task(cuota_mod.en_fondo("coberturas", repeaters_loop(app.state.http))))
+        tasks.append(asyncio.create_task(cuota_mod.en_fondo("coberturas", radiodifusion.cola_loop(app.state.http))))
+        tasks.append(asyncio.create_task(radio_actualizacion.bucle(app.state.http)))     # datos de radio al día (Arcom cada mes)
     yield
     for t in tasks:
         t.cancel()
@@ -410,6 +418,8 @@ app.include_router(luz_historico.router)
 app.include_router(radiodifusion.router)
 app.include_router(radio_practica.router)
 app.include_router(repetidor_propuestas.router)
+app.include_router(radio_nombres.router)
+app.include_router(radio_actualizacion.router)
 app.include_router(salida_directo.router)
 app.include_router(consumo_luz_mod.router)
 app.include_router(montana_mod.router)

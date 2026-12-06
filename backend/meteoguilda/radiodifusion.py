@@ -140,6 +140,30 @@ def calculable(s: dict) -> bool:
     return s.get("ubic") != "municipio"
 
 
+FACTOR_ESTIMA = 0.6   # mientras no hay cobertura calculada: «probable» hasta el 60 % del alcance por potencia (y diagrama)
+
+
+def estimada(s: dict, lat: float, lon: float, d: float | None = None) -> bool:
+    """Estimación provisional (sin relieve) de si el centro llega al punto: cerca para su potencia en ese rumbo."""
+    d = km(lat, lon, s["lat"], s["lon"]) if d is None else d
+    if d < 3:
+        return True
+    return d <= FACTOR_ESTIMA * alcance_rumbo(s, radio.bearing(s["lat"], s["lon"], lat, lon))
+
+
+def estado(s: dict, lat: float, lon: float, d: float | None = None, cob: dict | None = None) -> str:
+    """«llega» / «no_llega» según la cobertura calculada; si aún no está: «probable» o «improbable» (estimación por distancia y
+    potencia, sin relieve). Los centros situados solo por municipio nunca tienen cobertura: siempre estimación."""
+    cob = coberturas() if cob is None else cob
+    c = cob.get(s["id"])
+    if c:
+        return "llega" if dentro(lat, lon, c["anillo"]) else "no_llega"
+    return "probable" if estimada(s, lat, lon, d) else "improbable"
+
+
+ORDEN_ESTADO = {"llega": 0, "probable": 1, "improbable": 2, "no_llega": 3}
+
+
 def _ficha(s: dict, cob: bool = True, desde: tuple[float, float] | None = None) -> dict:
     out = {"id": s["id"], "pais": s["pais"], "nombre": s.get("nombre"), "provincia": s.get("prov"), "lat": s["lat"], "lon": s["lon"],
            "ubicacion": s.get("ubic"), "cota_m": s.get("cota_m"), "altura_m": s.get("ant_m"), "hefm_m": s.get("hefm_m"),
@@ -226,6 +250,26 @@ def _pendientes(n: int) -> list[str]:
     return [s["id"] for s in orden[:n]]
 
 
+async def cola_loop(http: httpx.AsyncClient, cada_s: float = 20, por_vuelta: int = 6):
+    """Carril rápido: lo que alguien acaba de mirar (mapa, punto, búsqueda, ruta) se calcula en segundos, no en la vuelta horaria."""
+    while True:
+        try:
+            hechos = 0
+            while _cola and hechos < por_vuelta:
+                sid = _cola.popleft()
+                if sid in coberturas():
+                    continue
+                try:
+                    if await calcular(http, sid):
+                        hechos += 1
+                except Exception as e:  # noqa: BLE001
+                    log.info("cobertura FM %s: %s %s", sid, type(e).__name__, e)
+                await asyncio.sleep(PAUSA_S)
+        except Exception as e:  # noqa: BLE001
+            log.info("cola de coberturas FM: %s", e)
+        await asyncio.sleep(cada_s)
+
+
 async def rellenar(http: httpx.AsyncClient, n: int = POR_CICLO) -> int:
     """Calcula hasta n coberturas: primero lo que se mira en el mapa, luego España y los sitios con más emisoras."""
     if not coberturas() and _cob is None:
@@ -285,7 +329,19 @@ def punto(lat: float, lon: float, mhz: float | None = None, km_max: float = 120)
             b = bloques.setdefault(d["bloque"], {"bloque": d["bloque"], "mhz": d.get("mhz") or BLOQUE_MHZ.get(d["bloque"]),
                                                  "multiplex": d.get("mux"), "radios": [], "centro": s.get("nombre")})
             b["radios"] = sorted(set(b["radios"]) | set(d.get("radios", [])))
+    probables: dict[float, dict] = {}
+    for d, s in cerca:
+        if s["id"] in cob or not estimada(s, lat, lon, d):
+            continue
+        for e in s.get("emisoras", []):
+            if e["mhz"] not in oir:
+                probables.setdefault(e["mhz"], {"mhz": e["mhz"], "red": RED.get(e.get("red"), e.get("red")), "nombre": e.get("nombre"),
+                                                "rds": e.get("rds"), "centro": s.get("nombre"), "sitio": s["id"], "dist_km": round(d, 1),
+                                                "estado": "probable", "ubicacion": s.get("ubic")})
+    for x in oir.values():
+        x["estado"] = "llega"
     out = {"llegan": [_ficha(s, False, (lat, lon)) for s in llegan][:20], "frecuencias": sorted(oir.values(), key=lambda x: x["mhz"]),
+           "probables": sorted(probables.values(), key=lambda x: x["mhz"])[:40],
            "dab": sorted(bloques.values(), key=lambda b: b["mhz"] or 0),
            "cercanos": [_ficha(s, False, (lat, lon)) for _, s in cerca[:12]],
            "sin_calcular": sum(1 for _, s in cerca[:40] if s["id"] not in cob and calculable(s)),
@@ -330,17 +386,19 @@ def dab(lat: float, lon: float) -> dict:
         cob = coberturas()
         bloques: dict[str, dict] = {}
         for d, s in sitios_dab:
-            llega = s["id"] in cob and dentro(lat, lon, cob[s["id"]]["anillo"])
+            st = estado(s, lat, lon, d, cob)
             for b in s.get("dab", []):
                 x = bloques.setdefault(b["bloque"], {"bloque": b["bloque"], "mhz": b.get("mhz") or BLOQUE_MHZ.get(b["bloque"]),
                                                      "multiplex": b.get("mux"), "radios": set(), "centro": s.get("nombre"),
-                                                     "dist_km": round(d, 1), "llega": False})
+                                                     "dist_km": round(d, 1), "llega": False, "estado": st})
                 x["radios"] |= set(b.get("radios", []))
-                x["llega"] = x["llega"] or llega
-        lista = sorted(({**b, "radios": sorted(b["radios"])} for b in bloques.values()), key=lambda b: (not b["llega"], b["dist_km"]))
+                x["llega"] = x["llega"] or st == "llega"
+                x["estado"] = min(x["estado"], st, key=ORDEN_ESTADO.get)
+        lista = sorted(({**b, "radios": sorted(b["radios"])} for b in bloques.values()),
+                       key=lambda b: (ORDEN_ESTADO[b["estado"]], b["dist_km"]))
         return {"pais": "FR", "bloques": lista, "centros_dab": [_ficha(s, False, (lat, lon)) for _, s in sitios_dab][:10],
                 "nota": "Francia: múltiplex DAB+ de los emisores cercanos según la Arcom, con las radios de cada uno; «llega» si su "
-                        "cobertura estimada te alcanza. Busca el bloque en una radio DAB+ («escaneo»)."}
+                        "cobertura estimada te alcanza («probable»: aún sin calcular, por distancia y potencia). Busca el bloque en una radio DAB+ («escaneo»)."}
     isla = _isla(lat, lon)
     if isla:
         zona, (m1, m2) = isla[0], (isla[5], isla[6])
@@ -412,31 +470,40 @@ def coincidencias(q: str) -> list[str]:
 def buscar(q: str, lat: float | None = None, lon: float | None = None, km_max: float = 150, limite: int = 12) -> dict:
     """Dónde y en qué frecuencia se oye una radio: FM y DAB+, de la más cercana a la más lejana; «llega» si su cobertura te alcanza."""
     cob = coberturas()
-    radios = []
+    radios, faltan = [], set()
     for k in coincidencias(q)[:limite]:
         fm, dab_ = [], {}
         for s, e, tipo in _indice().get(k, []):
             d = km(lat, lon, s["lat"], s["lon"]) if lat is not None and lon is not None else None
             if d is not None and d > km_max:
                 continue
-            llega = bool(d is not None and s["id"] in cob and dentro(lat, lon, cob[s["id"]]["anillo"]))
+            st = estado(s, lat, lon, d, cob) if d is not None else None
+            llega = st == "llega"
+            if st in ("probable", "improbable") and calculable(s) and d is not None and d < 80:
+                faltan.add(s["id"])
             if tipo == "fm":
                 fm.append({"mhz": e["mhz"], "centro": s.get("nombre"), "sitio": s["id"], "pais": s["pais"], "rds": e.get("rds"),
                            "erp_kw": e.get("erp_kw"), "dist_km": round(d, 1) if d is not None else None, "llega": llega,
-                           "ubicacion": s.get("ubic")})
+                           "estado": st, "ubicacion": s.get("ubic")})
             else:
                 x = dab_.setdefault(e["bloque"], {"bloque": e["bloque"], "mhz": e["mhz"], "multiplex": e.get("mux"), "centro": s.get("nombre"),
-                                                  "dist_km": round(d, 1) if d is not None else None, "llega": False})
+                                                  "dist_km": round(d, 1) if d is not None else None, "llega": False, "estado": st})
                 x["llega"] = x["llega"] or llega
-        orden = (lambda x: (not x["llega"], x["dist_km"] if x["dist_km"] is not None else 0, x["mhz"]))
+                if st and x["estado"]:
+                    x["estado"] = min(x["estado"], st, key=ORDEN_ESTADO.get)
+        orden = (lambda x: (ORDEN_ESTADO.get(x["estado"], 4), x["dist_km"] if x["dist_km"] is not None else 0, x["mhz"]))
         fm.sort(key=orden)
         if fm or dab_:
+            todos = fm + list(dab_.values())
             radios.append({"radio": _nombres()[k], "fm": fm[:15], "dab": sorted(dab_.values(), key=orden)[:6],
-                           "llega_aqui": any(x["llega"] for x in fm) or any(x["llega"] for x in dab_.values())})
-    radios.sort(key=lambda r: (not r["llega_aqui"], min([x["dist_km"] or 0 for x in r["fm"]] or [999])))
+                           "llega_aqui": any(x["llega"] for x in todos),
+                           "probable_aqui": not any(x["llega"] for x in todos) and any(x["estado"] == "probable" for x in todos)})
+    radios.sort(key=lambda r: (not r["llega_aqui"], not r["probable_aqui"], min([x["dist_km"] or 0 for x in r["fm"]] or [999])))
+    encolar(sorted(faltan)[:30])
     return {"consulta": q, "radios": radios,
             "nota": "Frecuencias de la Arcom (Francia), del MTDFP y la CCMA (España). Las FM locales españolas no traen el nombre de la "
-                    "radio: búscalas por frecuencia en «Qué se oye aquí»."}
+                    "radio: búscalas por frecuencia en «Qué se oye aquí». «estado»: llega / no_llega (cobertura calculada) o "
+                    "probable / improbable (aún sin calcular: estimación por distancia y potencia; se calcula en unos minutos)."}
 
 
 def sintonizar(coords: list[tuple[float, float]], q: str | None, paso_km: float = 5) -> dict:
@@ -458,16 +525,21 @@ def sintonizar(coords: list[tuple[float, float]], q: str | None, paso_km: float 
             for s, e, tipo in cand:
                 if tipo != "fm" or abs(s["lat"] - la) > 1.3 or abs(s["lon"] - lo) > 1.8:
                     continue
+                d = km(la, lo, s["lat"], s["lon"])
                 if s["id"] not in cob:
                     if calculable(s):
                         faltan.add(s["id"])
+                    if not estimada(s, la, lo, d):
+                        continue
+                    cand_ = (1, d, s, e)          # provisional: peor que cualquier cobertura calculada
+                elif dentro(la, lo, cob[s["id"]]["anillo"]):
+                    cand_ = (0, d, s, e)
+                else:
                     continue
-                if dentro(la, lo, cob[s["id"]]["anillo"]):
-                    d = km(la, lo, s["lat"], s["lon"])
-                    if not mejor or d < mejor[0]:
-                        mejor = (d, s, e)
-            tramos.append({"km": kmr, "lat": round(la, 4), "lon": round(lo, 4), "mhz": mejor[2]["mhz"] if mejor else None,
-                           "centro": mejor[1].get("nombre") if mejor else None})
+                if not mejor or cand_[:2] < mejor[:2]:
+                    mejor = cand_
+            tramos.append({"km": kmr, "lat": round(la, 4), "lon": round(lo, 4), "mhz": mejor[3]["mhz"] if mejor else None,
+                           "centro": mejor[2].get("nombre") if mejor else None, "estimado": bool(mejor and mejor[0] == 1)})
         else:
             vistas = set()
             for s in datos()["sitios"]:
@@ -497,13 +569,16 @@ def sintonizar(coords: list[tuple[float, float]], q: str | None, paso_km: float 
         else:
             cambios.append({"desde_km": t["km"], "hasta_km": t["km"], "mhz": t["mhz"], "centro": t["centro"]})
     con = sum(1 for t in tramos if t["mhz"])
+    est = sum(1 for t in tramos if t["mhz"] and t.get("estimado"))
     return {"consulta": q, "radio": _nombres()[claves[0]], "encontrada": True, "distancia_km": total,
-            "cobertura_pct": round(100 * con / len(tramos)) if tramos else 0, "cambios": cambios, "tramos": tramos,
+            "cobertura_pct": round(100 * con / len(tramos)) if tramos else 0,
+            "estimado_pct": round(100 * est / len(tramos)) if tramos else 0, "cambios": cambios, "tramos": tramos,
             "dab": sorted({(e["bloque"], e["mhz"]) for _, e, t in cand if t == "dab"}),
             "sin_calcular": len(faltan),
             "nota": "Frecuencia del centro más cercano cuya cobertura estimada llega a cada tramo; «mhz: null» = sin cobertura conocida. "
                     "Con RDS-AF la radio del coche cambia sola entre frecuencias de la misma red."
-                    + (f" {len(faltan)} centros aún sin cobertura calculada: vuelve a mirar en un rato." if faltan else "")}
+                    + (f" {len(faltan)} centros aún sin cobertura calculada: esos tramos van con una estimación por distancia y "
+                       "potencia («estimado») y se afinan en unos minutos." if faltan else "")}
 
 
 # ---------- memorias FM para la radio (CHIRP) ----------
@@ -521,19 +596,19 @@ def memorias_fm(lat: float, lon: float, radios: list[str] | None = None, km_max:
             if not b["radios"]:
                 continue
             r = b["radios"][0]
-            fm = [x for x in r["fm"] if x["llega"]][:2] or r["fm"][:1]
+            fm = [x for x in r["fm"] if x["llega"]][:2] or [x for x in r["fm"] if x["estado"] == "probable"][:1] or r["fm"][:1]
             for x in fm:
                 if x["mhz"] in vistas:
                     continue
                 vistas.add(x["mhz"])
                 filas.append({"radio": r["radio"], "mhz": x["mhz"], "rds": x.get("rds"), "centro": x.get("centro"),
-                              "dist_km": x.get("dist_km"), "llega": x["llega"]})
+                              "dist_km": x.get("dist_km"), "llega": x["llega"], "estado": x["estado"]})
     else:
         p = punto(lat, lon)
         p.pop("_faltan", None)
-        for x in p["frecuencias"]:
+        for x in p["frecuencias"] + p["probables"]:
             filas.append({"radio": x.get("nombre") or x.get("red") or "FM", "mhz": x["mhz"], "rds": x.get("rds"),
-                          "centro": x.get("centro"), "dist_km": x.get("dist_km"), "llega": True})
+                          "centro": x.get("centro"), "dist_km": x.get("dist_km"), "llega": x["estado"] == "llega", "estado": x["estado"]})
     filas = sorted(filas, key=lambda f: f["mhz"])[:limite]
     return {"frecuencias": filas, "total": len(filas),
             "nota": "Canales de solo recepción (WFM, sin transmisión). Frecuencias oficiales y cobertura estimada: puede que alguna "
@@ -566,7 +641,7 @@ def compactar(r: dict) -> dict:
         return r
     return {"radio": r["radio"], "encontrada": True, "distancia_km": r["distancia_km"], "cobertura_pct": r["cobertura_pct"],
             "cambios": r["cambios"], "dab": r["dab"], "puntos": [[t["lat"], t["lon"], t["mhz"]] for t in r["tramos"]],
-            "sin_calcular": r["sin_calcular"]}
+            "sin_calcular": r["sin_calcular"], "estimado_pct": r.get("estimado_pct", 0)}
 
 
 def sitio(sid: str) -> dict | None:
@@ -583,7 +658,8 @@ def resumen() -> dict:
             "francia": {"sitios_fm": sum(1 for s in ss if s["pais"] == "FR" and tiene_fm(s)),
                         "frecuencias_fm": sum(len(s.get("emisoras", [])) for s in ss if s["pais"] == "FR"),
                         "sitios_dab": sum(1 for s in ss if s["pais"] == "FR" and tiene_dab(s))},
-            "andorra": "sin datos abiertos oficiales", "coberturas_calculadas": len(coberturas())}
+            "andorra": "sin datos abiertos oficiales", "coberturas_calculadas": len(coberturas()),
+            "coberturas_por_calcular": sum(1 for s in ss if calculable(s) and s["id"] not in coberturas()), "en_cola": len(_cola)}
 
 
 # ---------- API ----------
