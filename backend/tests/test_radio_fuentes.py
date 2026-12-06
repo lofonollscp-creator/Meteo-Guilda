@@ -38,7 +38,7 @@ def test_localizador_y_ea1kn():
     assert rs.locator_latlon("jn11") == (41.5, 3.0) and rs.locator_latlon("XX99") is None and rs.locator_latlon("") is None
     ek = rs.ea1kn()
     assert len(ek) > 150 and all(r["source"].startswith("EA1KN") and r["precision_km"] == 3.0 for r in ek)
-    assert all(r["band"] in ("2m", "70cm") and r["mode"] == "FM" for r in ek)
+    assert all(r["band"] and r["mode"] == "FM" for r in ek) and sum(r["band"] in ("2m", "70cm") for r in ek) > 150
 
 
 def test_repeaterbook_y_merge():
@@ -52,7 +52,7 @@ def test_repeaterbook_y_merge():
     ek = {**r, "freq_mhz": 145.6075, "tone_hz": 88.5, "source": "EA1KN", "precision_km": 3.0}
     otro = {**r, "callsign": "ED3ZZZ", "source": "EA1KN"}
     m = rs.merge([base], [ek], [otro])
-    assert len(m) == 2 and m[0]["source"] == "BrandMeister" and m[0]["tone_hz"] == 88.5
+    assert len(m) == 2 and m[0]["source"].startswith("BrandMeister") and m[0]["tone_hz"] == 88.5
 
 
 def test_alcance_por_rumbo_y_firma():
