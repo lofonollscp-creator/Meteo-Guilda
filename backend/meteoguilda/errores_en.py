@@ -69,6 +69,8 @@ EXACTO: dict[str, str] = {
     "No existe ese aviso": "That notification does not exist",
     "Repetidor no encontrado": "Repeater not found",
     "Centro emisor no encontrado": "Transmitter site not found",
+    "No existe ese favorito": "That favourite does not exist",
+    "Has llegado al máximo de favoritos de radio": "You have reached the maximum number of radio favourites",
     "Este repetidor no está en BrandMeister": "This repeater is not on BrandMeister",
     "BrandMeister no responde ahora": "BrandMeister is not responding right now",
     "Zona demasiado grande: acerca el mapa (máx. 6°)": "Area too large: zoom in on the map (max. 6°)",

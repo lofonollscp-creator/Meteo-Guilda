@@ -356,6 +356,40 @@ async def repeater_coverage_map(south: float, west: float, north: float, east: f
 
 
 @mcp.tool()
+async def radio_memories(lat: float, lon: float, km: float = 30, mode: Literal["FM", "DMR", "D-STAR", "C4FM", "todos"] = "FM",
+                         band: str | None = None, format: Literal["json", "chirp", "csv"] = "json") -> dict:
+    """Memorias para la emisora con los repetidores a menos de `km`: JSON, CSV de CHIRP (solo FM analógico) o CSV general (todos los modos).
+    En CSV devuelve {"texto": …} listo para guardar como fichero."""
+    return await _call("GET", "/api/radio/memorias", params={"lat": lat, "lon": lon, "km": km, "modo": mode, "banda": band, "formato": format})
+
+
+@mcp.tool()
+async def radio_along_route(coords: list[list[float]], mode: Literal["FM", "DMR", "D-STAR", "C4FM", "todos"] = "FM", step_km: float = 5) -> dict:
+    """Radio por el camino: a lo largo de la ruta (coords [[lat, lon], …]) qué repetidores llegan cada `step_km`, cuántas emisoras FM se oyen,
+    % del recorrido con repetidor, huecos sin cobertura y los repetidores que más camino cubren."""
+    return await _call("POST", "/api/radio/ruta", json={"coords": coords, "modo": mode, "paso_km": step_km})
+
+
+@mcp.tool()
+async def radio_route_memories(coords: list[list[float]], mode: Literal["FM", "DMR", "D-STAR", "C4FM", "todos"] = "FM",
+                               format: Literal["json", "chirp", "csv"] = "chirp") -> dict:
+    """Memorias para la emisora con los repetidores que cubren la ruta (coords [[lat, lon], …]), en el orden del camino."""
+    return await _call("POST", "/api/radio/memorias/ruta", json={"coords": coords, "modo": mode, "formato": format})
+
+
+@mcp.tool()
+async def radio_favorites(ctx: Context) -> dict:
+    """Tus repetidores y centros emisores favoritos (con el estado en BrandMeister de los DMR). Requiere OAuth."""
+    return await _as(_need_who(ctx), "GET", "/api/radio/favoritos")
+
+
+@mcp.tool()
+async def add_radio_favorite(ctx: Context, kind: Literal["repetidor", "emisora"], ref: str, name: str | None = None) -> dict:
+    """Guarda un favorito de radio: kind=repetidor con ref = id del repetidor, o kind=emisora con ref = id del centro emisor. Requiere OAuth."""
+    return await _as(_need_who(ctx), "POST", "/api/radio/favoritos", json={"tipo": kind, "ref": ref, "nombre": name})
+
+
+@mcp.tool()
 async def service_status() -> dict:
     """Estado de Radio Guilda en lenguaje llano: si las previsiones salen de datos guardados (cuota de Open-Meteo), coberturas de radio
     pendientes, repetidores y APRS. Úsalo cuando algo parezca desactualizado."""
