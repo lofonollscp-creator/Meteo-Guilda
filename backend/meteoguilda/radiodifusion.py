@@ -539,7 +539,8 @@ def sintonizar(coords: list[tuple[float, float]], q: str | None, paso_km: float 
                 if not mejor or cand_[:2] < mejor[:2]:
                     mejor = cand_
             tramos.append({"km": kmr, "lat": round(la, 4), "lon": round(lo, 4), "mhz": mejor[3]["mhz"] if mejor else None,
-                           "centro": mejor[2].get("nombre") if mejor else None, "estimado": bool(mejor and mejor[0] == 1)})
+                           "centro": mejor[2].get("nombre") if mejor else None, "rds": mejor[3].get("rds") if mejor else None,
+                           "estimado": bool(mejor and mejor[0] == 1)})
         else:
             vistas = set()
             for s in datos()["sitios"]:
@@ -567,7 +568,7 @@ def sintonizar(coords: list[tuple[float, float]], q: str | None, paso_km: float 
         if cambios and cambios[-1]["mhz"] == t["mhz"]:
             cambios[-1]["hasta_km"] = t["km"]
         else:
-            cambios.append({"desde_km": t["km"], "hasta_km": t["km"], "mhz": t["mhz"], "centro": t["centro"]})
+            cambios.append({"desde_km": t["km"], "hasta_km": t["km"], "mhz": t["mhz"], "centro": t["centro"], "rds": t.get("rds")})
     con = sum(1 for t in tramos if t["mhz"])
     est = sum(1 for t in tramos if t["mhz"] and t.get("estimado"))
     return {"consulta": q, "radio": _nombres()[claves[0]], "encontrada": True, "distancia_km": total,
@@ -641,7 +642,8 @@ def compactar(r: dict) -> dict:
         return r
     return {"radio": r["radio"], "encontrada": True, "distancia_km": r["distancia_km"], "cobertura_pct": r["cobertura_pct"],
             "cambios": r["cambios"], "dab": r["dab"], "puntos": [[t["lat"], t["lon"], t["mhz"]] for t in r["tramos"]],
-            "sin_calcular": r["sin_calcular"], "estimado_pct": r.get("estimado_pct", 0)}
+            "sin_calcular": r["sin_calcular"], "estimado_pct": r.get("estimado_pct", 0),
+            "rds": {f"{c['mhz']:.1f}": c["rds"] for c in r["cambios"] if c.get("mhz") and c.get("rds")}}
 
 
 def sitio(sid: str) -> dict | None:
