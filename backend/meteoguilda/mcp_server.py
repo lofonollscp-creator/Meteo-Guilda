@@ -393,7 +393,8 @@ async def add_radio_favorite(ctx: Context, kind: Literal["repetidor", "emisora",
 @mcp.tool()
 async def find_radio_station(name: str, lat: float | None = None, lon: float | None = None, max_km: float = 150) -> dict:
     """Busca una radio por su nombre (RAC1, Catalunya Ràdio, France Inter, Canal Sur…) en España y Francia: frecuencias FM (centro,
-    potencia, RDS) y bloques DAB+ con su múltiplex; con lat/lon, de la más cercana a la más lejana y si llega ahí (cobertura estimada)."""
+    potencia, RDS) y bloques DAB+ con su múltiplex; con lat/lon, de la más cercana a la más lejana y si llega ahí: estado llega/no_llega (cobertura calculada) o probable/improbable (aún sin
+    calcular: estimación por distancia y potencia)."""
     return await _call("GET", "/api/radiodifusion/buscar", params={"q": name, "lat": lat, "lon": lon, "km": max_km})
 
 
@@ -440,6 +441,42 @@ async def resolve_repeater_proposal(ctx: Context, proposal_id: int, approve: boo
 
 
 @mcp.tool()
+async def propose_radio_station_name(ctx: Context, mhz: float, name: str, site_id: str | None = None, lat: float | None = None,
+                                     lon: float | None = None, comment: str | None = None) -> dict:
+    """Propón qué radio es una FM que los datos oficiales no nombran (las FM locales españolas: «el 87.7 es RAC1»): el centro
+    (site_id, de broadcast_radio_at / broadcast_radio_map) o un punto (lat, lon: el centro más cercano en esa frecuencia). Se publica
+    cuando lo aprueba una cuenta de revisión; entonces la radio se encuentra por su nombre. Requiere OAuth."""
+    return await _as(_need_who(ctx), "POST", "/api/radiodifusion/nombres",
+                     json={"mhz": mhz, "nombre": name, "sitio": site_id, "lat": lat, "lon": lon, "comentario": comment})
+
+
+@mcp.tool()
+async def my_radio_name_proposals(ctx: Context, since: str | None = None) -> dict:
+    """Tus propuestas de nombres de emisora y su estado; con since (ISO 8601), solo las revisadas después. Requiere OAuth."""
+    return await _as(_need_who(ctx), "GET", "/api/radiodifusion/nombres/mias", params={"desde": since} if since else None)
+
+
+@mcp.tool()
+async def review_radio_name_proposals(ctx: Context) -> dict:
+    """Nombres de emisora propuestos pendientes de revisar, con el nombre que tienen ahora. Solo cuentas de revisión. Requiere OAuth."""
+    return await _as(_need_who(ctx), "GET", "/api/radiodifusion/nombres/revision")
+
+
+@mcp.tool()
+async def resolve_radio_name_proposal(ctx: Context, proposal_id: int, approve: bool, note: str | None = None) -> dict:
+    """Aprueba (la emisora toma ese nombre y se avisa por push a quien lo propuso) o rechaza un nombre de emisora propuesto.
+    Solo cuentas de revisión. Requiere OAuth."""
+    return await _as(_need_who(ctx), "POST", f"/api/radiodifusion/nombres/revision/{proposal_id}", json={"aprobar": approve, "nota": note})
+
+
+@mcp.tool()
+async def broadcast_data_updates() -> dict:
+    """De cuándo son los datos de radio FM/DAB+ (España y Francia), cuándo se comprobaron las fuentes oficiales (Arcom cada mes,
+    listados del MTDFP), qué cambió (emisores nuevos y bajas en Francia, ya aplicados) y cuándo toca la próxima comprobación."""
+    return await _call("GET", "/api/radiodifusion/actualizacion")
+
+
+@mcp.tool()
 async def fm_radio_memories(lat: float, lon: float, stations: list[str] | None = None, favorites: bool = False,
                             max_km: float = 80, format: Literal["json", "chirp"] = "json", ctx: Context = None) -> dict | str:
     """Radios FM para programar en la emisora o el receptor (canales WFM de solo recepción): de las emisoras dadas (stations), de tus
@@ -471,7 +508,8 @@ async def service_status() -> dict:
 @mcp.tool()
 async def broadcast_radio_at(lat: float, lon: float, mhz: float | None = None) -> dict:
     """Radio FM en un punto (España y Francia): qué emisoras se oyen según la cobertura estimada de cada centro emisor, los centros
-    cercanos y, con mhz, quién emite en esa frecuencia por la zona. España con frecuencia, red y potencia; Francia con radio, frecuencia y potencia (Arcom) y sitios sin frecuencias (ANFR)."""
+    cercanos y, con mhz, quién emite en esa frecuencia por la zona. España con frecuencia, red y potencia; Francia con radio, frecuencia y potencia (Arcom) y sitios sin frecuencias (ANFR).
+    «probables»: frecuencias de centros cuya cobertura aún no está calculada pero que por distancia y potencia seguramente llegan."""
     return await _call("GET", "/api/radiodifusion/punto", params={"lat": lat, "lon": lon, "mhz": mhz})
 
 

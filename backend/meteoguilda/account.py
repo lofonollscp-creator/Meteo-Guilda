@@ -224,6 +224,8 @@ def delete_me(request: Request):
     from . import radio_practica, repetidor_propuestas
     radio_practica.borrar_de(user["sub"])    # favoritos de radio
     repetidor_propuestas.borrar_de(user["sub"])   # propuestas de repetidores
+    from . import radio_nombres
+    radio_nombres.borrar_de(user["sub"])          # nombres de emisoras propuestos
     qsl_servicios.borrar_de(user["sub"])     # credenciales de LoTW, eQSL y QRZ
     from . import verif
     verif.borrar_de(user["sub"])             # lugares extra que pidió verificar
