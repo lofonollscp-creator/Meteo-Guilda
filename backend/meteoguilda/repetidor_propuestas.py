@@ -14,7 +14,7 @@ from fastapi import APIRouter, Header, HTTPException, Request
 from pydantic import BaseModel, Field, model_validator
 
 from . import radio, repeater_sources
-from .auth import current
+from .account import current
 from .db import pool
 
 router = APIRouter()
