@@ -92,6 +92,8 @@ CATALOGO: dict[str, tuple[str, str]] = {
                         "guarda un repetidor.", "accion (ver|anadir), indicativo"),
     "estado_servicio": ("ESTADO DEL SERVICIO: si las previsiones salen de datos guardados (límite de Open-Meteo), coberturas de radio "
                         "pendientes, repetidores y APRS. Úsala si algo parece viejo o falla.", ""),
+    "salida_directo": ("SALIDA EN DIRECTO («estoy fuera, ¿cómo va?»): lluvia de la próxima hora, rachas ahora, minutos de luz que quedan, "
+                       "avisos oficiales y si llegarás con luz.", "lugar, hasta (hora de llegada HH:MM)"),
     "radio_fm": ("EMISORAS DE RADIO FM que se oyen en un lugar (España y Francia) según la cobertura de cada centro emisor, centros cercanos y "
                  "quién emite en una frecuencia («¿qué es el 93.0 aquí?»).", "lugar, mhz"),
     "radio_dab": ("RADIO DIGITAL DAB+ en un lugar: bloques y frecuencias de las redes estatales (España) o centros DAB+ (Francia).", "lugar"),
@@ -1067,6 +1069,18 @@ async def ejecutar(env: Entorno, nombre: str, a: dict) -> dict:
                 prm["banda"] = str(a["banda"])[:6]
             r = await _api(env, "GET", "/api/radio/cobertura/punto", params=prm)
             r = {**r, "cubren": (r.get("cubren") or [])[:12]}
+        elif nombre == "salida_directo":
+            prm = dict(c)
+            h = str(a.get("hasta") or "").strip()
+            if re.fullmatch(r"\d{1,2}:\d{2}", h):
+                from zoneinfo import ZoneInfo
+                loc = datetime.now(ZoneInfo("Europe/Madrid"))
+                hh, mm = map(int, h.split(":"))
+                t = loc.replace(hour=hh % 24, minute=mm % 60, second=0, microsecond=0)
+                if t < loc:
+                    t += timedelta(days=1)
+                prm["hasta"] = t.isoformat()
+            r = await _api(env, "GET", "/api/salida/directo", params=prm)
         elif nombre == "radio_fm":
             prm = dict(c)
             if a.get("mhz"):
@@ -1164,7 +1178,7 @@ def respuesta_para_modelo(llamadas: list[dict], res: list[dict], ultima: bool) -
 
 ETIQUETAS = {"buscar_lugar": "Búsqueda de lugar", "prevision": "Previsión de modelos", "avisos": "Avisos oficiales", "prediccion_oficial": "Predicción oficial", "aire": "Calidad del aire",
              "mar": "Estado del mar", "comparar": "Comparación", "actividad": "Ventanas de actividad", "ruta": "Ruta con meteo",
-             "observaciones": "Estaciones cercanas", "propagacion": "Propagación VHF", "condiciones_hf": "Condiciones HF", "repetidores": "Repetidores", "cobertura_radio": "Cobertura de repetidores", "radio_fm": "Radio FM", "estado_servicio": "Estado del servicio", "memorias_radio": "Memorias de radio", "radio_ruta": "Radio por el camino", "favoritos_radio": "Favoritos de radio", "radio_dab": "Radio DAB+", "repetidor_bm": "BrandMeister", "enlace_radio": "Perfil de enlace", "calculadora_radio": "Calculadora de radio",
+             "observaciones": "Estaciones cercanas", "propagacion": "Propagación VHF", "condiciones_hf": "Condiciones HF", "repetidores": "Repetidores", "cobertura_radio": "Cobertura de repetidores", "radio_fm": "Radio FM", "estado_servicio": "Estado del servicio", "salida_directo": "Salida en directo", "memorias_radio": "Memorias de radio", "radio_ruta": "Radio por el camino", "favoritos_radio": "Favoritos de radio", "radio_dab": "Radio DAB+", "repetidor_bm": "BrandMeister", "enlace_radio": "Perfil de enlace", "calculadora_radio": "Calculadora de radio",
              "satelites": "Pasos de satélite", "astro": "Sol y luna", "portatil": "Operación portátil", "ventanas_radio": "Ventanas de radio",
              "locator": "Locator", "anotar_qso": "Anotar contacto", "probabilidades": "Probabilidades (conjuntos)",
              "proximas_horas": "Próximas 3 horas", "acierto_modelos": "Acierto de los modelos", "cluster_dx": "Clúster DX", "aprs_cerca": "APRS cercano",
