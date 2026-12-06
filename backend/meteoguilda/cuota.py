@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import time
 from collections import Counter, deque
+from contextvars import ContextVar
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
@@ -17,6 +18,25 @@ LIMITES = {"minuto": 600, "hora": 5000, "dia": 10000}
 VENTANAS = {"minuto": 60, "hora": 3600, "dia": 86400}
 MIEMBROS_ENSEMBLE = {"ecmwf_ifs025": 51, "ecmwf_aifs025": 51, "icon_seamless": 40, "gfs025": 31, "gfs_seamless": 31, "gem_global": 21,
                      "ukmo_global_ensemble_20km": 18}
+
+
+# Quién hace la petición: «usuario» (lo que pide una persona) o «fondo:<proceso>» (bucles de fondo: pregeneración, verificación,
+# avisos, coberturas…). Los de fondo solo pueden gastar hasta FONDO (50 %) de cada ventana: el resto queda reservado a las personas,
+# para que un proceso de fondo nunca vuelva a dejar a nadie sin previsión (5-dic-2026: las coberturas agotaron el día entero).
+ORIGEN: ContextVar[str] = ContextVar("om_origen", default="usuario")
+
+
+def _fondo() -> float:
+    try:
+        return min(1.0, max(0.05, float(os.environ.get("MG_OM_FONDO", "0.5"))))
+    except ValueError:
+        return 0.5
+
+
+async def en_fondo(nombre: str, coro):
+    """Ejecuta `coro` (un bucle de fondo) marcando sus peticiones a Open-Meteo como de fondo (también las de sus tareas hijas)."""
+    ORIGEN.set(f"fondo:{nombre}")
+    return await coro
 
 
 def _margen() -> float:
@@ -63,6 +83,9 @@ class Cuota:
         self.frenadas = 0                                     # peticiones evitadas por el freno (429 o propio)
         self.autofrenadas = 0                                 # de ellas, por el freno propio (margen)
         self.margen = _margen()
+        self.fondo = _fondo()
+        self.por_origen: Counter = Counter()                  # peticiones por origen desde el arranque
+        self.frenadas_fondo = 0                               # peticiones de fondo evitadas por la reserva
 
     @staticmethod
     def endpoint(url: str) -> str:
@@ -86,12 +109,21 @@ class Cuota:
         self._purga(now)
         w = peso(url)
         uso = self._uso(now)
+        origen = ORIGEN.get()
+        if origen != "usuario":
+            for k, lim in LIMITES.items():
+                if uso[k] + w > lim * min(self.fondo, self.margen):
+                    self.frenadas += 1
+                    self.frenadas_fondo += 1
+                    raise CuotaAgotada(f"Open-Meteo: el fondo ({origen}) ya usó su parte por {k} ({round(uso[k])}/{lim}); "
+                                       "lo que queda se reserva para las personas")
         for k, lim in LIMITES.items():
             if uso[k] + w > lim * self.margen:
                 self.frenadas += 1
                 self.autofrenadas += 1
                 raise CuotaAgotada(f"Open-Meteo: uso estimado por {k} cerca del límite ({round(uso[k])}/{lim}); se usan datos guardados")
         self.eventos.append((now, ep, w, 1))
+        self.por_origen[origen] += 1
 
     def _uso(self, now: float) -> dict[str, float]:
         """Consultas estimadas (con peso) en cada ventana."""
@@ -132,6 +164,7 @@ class Cuota:
                 "ultima_hora_por_servicio": dict(por.most_common()), "frenado": now < self.hasta,
                 "frenado_hasta": self.hasta if now < self.hasta else None, "motivo": self.motivo if now < self.hasta else None,
                 "rechazadas_429": self.rechazadas, "peticiones_evitadas": self.frenadas, "evitadas_por_margen": self.autofrenadas,
+                "reserva_fondo": self.fondo, "evitadas_al_fondo": self.frenadas_fondo, "por_origen": dict(self.por_origen.most_common()),
                 "nota": "«peticiones» son peticiones HTTP; «consultas_estimadas» y «porcentaje» aplican el peso con el que Open-Meteo las cuenta "
                         "(modelos × puntos × variables/10 × días/14). Por encima del margen no se consulta y se usan datos guardados. "
                         "Se guarda en la base (kv_cache) cada 2 min y al parar, así que sobrevive a los reinicios."}
