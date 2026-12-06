@@ -391,12 +391,18 @@ def _nombres() -> dict[str, str]:
     return {k: max(v, key=v.get) for k, v in out.items()}
 
 
+# Nombres con los que la gente busca una red que los datos oficiales guardan con otro nombre
+ALIAS = {"radionacional": "rne", "radionacionaldeespana": "rne", "rtve": "rne", "radionacionalespana": "rne"}
+
+
 def coincidencias(q: str) -> list[str]:
-    """Claves de radio que encajan con lo escrito: exacta, luego empieza por, luego contiene."""
+    """Claves de radio que encajan con lo escrito: exacta (o un alias), luego empieza por, luego contiene."""
     k = _clave(q)
     if not k:
         return []
     claves = _nombres()
+    if ALIAS.get(k) in claves:
+        return [ALIAS[k]]
     if k in claves:
         return [k]
     emp = sorted(c for c in claves if c.startswith(k))
@@ -535,7 +541,10 @@ def memorias_fm(lat: float, lon: float, radios: list[str] | None = None, km_max:
 
 
 def _nombre_canal(f: dict) -> str:
+    """Nombre de 8 caracteres para la memoria: el RDS, el de la radio o, en las FM locales sin nombre, «L 88.1»."""
     n = (f.get("rds") or f.get("radio") or "FM").strip()
+    if n.lower() in ("fm local", "fm", "local"):
+        return f"L {f['mhz']:.1f}"
     return unicodedata.normalize("NFKD", n).encode("ascii", "ignore").decode()[:8].upper() or "FM"
 
 
