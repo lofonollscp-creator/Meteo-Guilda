@@ -88,8 +88,15 @@ CATALOGO: dict[str, tuple[str, str]] = {
                        "en la app se descargan en CSV de CHIRP.", "lugar, km, modo (FM|DMR…), banda"),
     "radio_ruta": ("RADIO POR EL CAMINO: qué repetidores llegan a lo largo de una ruta, % con cobertura, huecos y los que más camino cubren.",
                    "ruta_guardada (nombre) o desde, vias, hasta; modo (FM|DMR…)"),
-    "favoritos_radio": ("Tus repetidores y emisoras FAVORITOS (y si los DMR están conectados a BrandMeister); con accion=anadir e indicativo, "
-                        "guarda un repetidor.", "accion (ver|anadir), indicativo"),
+    "favoritos_radio": ("Tus repetidores y emisoras FAVORITOS (y si los DMR están conectados a BrandMeister); con accion=anadir e indicativo "
+                        "guarda un repetidor, y con emisora guarda una radio (RAC1, France Inter…).", "accion (ver|anadir), indicativo o emisora"),
+    "buscar_radio": ("BUSCAR UNA RADIO por su nombre (RAC1, Catalunya Ràdio, Cadena SER, France Inter, Canal Sur…): en qué frecuencia "
+                     "FM o bloque DAB+ se oye cerca de un lugar y si llega.", "emisora, lugar (opcional)"),
+    "sintonizar_ruta": ("SINTONIZA POR EL CAMINO: en qué frecuencia oír una radio en cada tramo de una ruta y dónde cambiar; sin emisora, "
+                        "qué radios se oyen en más parte del camino.", "emisora (opcional), ruta_guardada (nombre) o desde, vias, hasta"),
+    "proponer_repetidor": ("PROPONER un repetidor nuevo, corregir uno (frecuencia, subtono…) o avisar de una baja; lo revisa la "
+                           "administración antes de publicarlo.", "accion (nuevo|corregir|baja), indicativo, frecuencia, desplazamiento_khz, "
+                           "subtono, modo, localizador o lugar, comentario"),
     "estado_servicio": ("ESTADO DEL SERVICIO: si las previsiones salen de datos guardados (límite de Open-Meteo), coberturas de radio "
                         "pendientes, repetidores y APRS. Úsala si algo parece viejo o falla.", ""),
     "salida_directo": ("SALIDA EN DIRECTO («estoy fuera, ¿cómo va?»): lluvia de la próxima hora, rachas ahora, minutos de luz que quedan, "
@@ -786,6 +793,9 @@ async def ejecutar(env: Entorno, nombre: str, a: dict) -> dict:
                    "tarifa": r.get("tarifa"), "nota": r.get("nota")}
             return {**out, "ok": True, "resultado": res}
         if nombre == "favoritos_radio":
+            if str(a.get("accion") or "ver").lower().startswith("a") and a.get("emisora") and not a.get("indicativo"):
+                await _api(env, "POST", "/api/radio/favoritos", cuenta=True, json={"tipo": "radio", "ref": str(a["emisora"])[:60]})
+                return {**out, "ok": True, "resultado": {"guardada": a["emisora"]}}
             if str(a.get("accion") or "ver").lower().startswith("a"):
                 q = str(a.get("indicativo") or "").strip()
                 if not q:
@@ -795,7 +805,60 @@ async def ejecutar(env: Entorno, nombre: str, a: dict) -> dict:
                     raise ErrorHerramienta(f"No encuentro ningún repetidor «{q}»")
                 await _api(env, "POST", "/api/radio/favoritos", cuenta=True, json={"tipo": "repetidor", "ref": str(reps[0]["id"]), "nombre": reps[0].get("callsign")})
                 return {**out, "ok": True, "resultado": {"guardado": reps[0].get("callsign"), "freq_mhz": reps[0].get("freq_mhz")}}
-            r = await _api(env, "GET", "/api/radio/favoritos", cuenta=True)
+            casa = env.casa or env.viendo
+            r = await _api(env, "GET", "/api/radio/favoritos", cuenta=True, params={"lat": casa["lat"], "lon": casa["lon"]} if casa else None)
+            return {**out, "ok": True, "resultado": r}
+        if nombre == "buscar_radio":
+            q = str(a.get("emisora") or a.get("radio") or a.get("consulta") or "").strip()
+            if len(q) < 2:
+                raise ErrorHerramienta("Dime el nombre de la radio")
+            prm: dict = {"q": q[:60]}
+            if a.get("lugar") or env.viendo or env.casa:
+                p = await resolver(env, a.get("lugar") or (env.viendo or env.casa))
+                prm |= {"lat": p["lat"], "lon": p["lon"]}
+                out["lugar"] = p["name"]
+            r = await _api(env, "GET", "/api/radiodifusion/buscar", params=prm)
+            r["radios"] = [{**x, "fm": x["fm"][:6], "dab": x["dab"][:3]} for x in r.get("radios", [])[:4]]
+            return {**out, "ok": True, "resultado": r}
+        if nombre == "sintonizar_ruta":
+            campos, ps, txt = await _puntos_o_ruta(env, a)
+            body = {"radio": str(a.get("emisora") or a.get("radio") or "").strip()[:60] or None}
+            if "ruta_id" in campos:
+                body["ruta_id"] = campos["ruta_id"]
+            else:
+                body["coords"] = [[w["lat"], w["lon"]] for w in campos["waypoints"]]
+            r = await _api(env, "POST", "/api/radiodifusion/ruta", cuenta="ruta_id" in body, json=body)
+            out["lugar"] = txt
+            return {**out, "ok": True, "resultado": {k: v for k, v in r.items() if k != "tramos"}}
+        if nombre == "proponer_repetidor":
+            if not env.sub:
+                raise ErrorHerramienta("Para proponer un repetidor hay que iniciar sesión")
+            accion = str(a.get("accion") or "nuevo").lower()
+            accion = "baja" if accion.startswith("b") else "corregir" if accion.startswith("c") else "nuevo"
+            datos: dict = {}
+            call = str(a.get("indicativo") or "").strip().upper()
+            if call:
+                datos["callsign"] = call[:12]
+            for k_in, k_out in (("frecuencia", "freq_mhz"), ("subtono", "tone_hz")):
+                if a.get(k_in):
+                    datos[k_out] = _num_es(a[k_in])
+            if a.get("desplazamiento_khz") not in (None, ""):
+                datos["shift_khz"] = int(_num_es(a["desplazamiento_khz"]))
+            if a.get("modo"):
+                datos["mode"] = str(a["modo"]).upper().replace("DSTAR", "D-STAR")
+            if a.get("localizador"):
+                datos["locator"] = str(a["localizador"]).strip().upper()[:6]
+            elif a.get("lugar"):
+                p = await resolver(env, a["lugar"])
+                datos |= {"lat": p["lat"], "lon": p["lon"], "city": p["name"][:60]}
+            rid = None
+            if accion != "nuevo":
+                reps = await _api(env, "GET", "/api/repeaters", params={"q": call[:20], "limit": 5}) if call else []
+                if not reps:
+                    raise ErrorHerramienta(f"No encuentro el repetidor «{call}» para {accion}")
+                rid = reps[0]["id"]
+            r = await _api(env, "POST", "/api/repetidores/propuestas", cuenta=True,
+                           json={"accion": accion, "repetidor": rid, "datos": datos, "comentario": str(a.get("comentario") or "")[:500] or None})
             return {**out, "ok": True, "resultado": r}
         if nombre == "radio_ruta":
             campos, ps, txt = await _puntos_o_ruta(env, a)
@@ -1178,7 +1241,7 @@ def respuesta_para_modelo(llamadas: list[dict], res: list[dict], ultima: bool) -
 
 ETIQUETAS = {"buscar_lugar": "Búsqueda de lugar", "prevision": "Previsión de modelos", "avisos": "Avisos oficiales", "prediccion_oficial": "Predicción oficial", "aire": "Calidad del aire",
              "mar": "Estado del mar", "comparar": "Comparación", "actividad": "Ventanas de actividad", "ruta": "Ruta con meteo",
-             "observaciones": "Estaciones cercanas", "propagacion": "Propagación VHF", "condiciones_hf": "Condiciones HF", "repetidores": "Repetidores", "cobertura_radio": "Cobertura de repetidores", "radio_fm": "Radio FM", "estado_servicio": "Estado del servicio", "salida_directo": "Salida en directo", "memorias_radio": "Memorias de radio", "radio_ruta": "Radio por el camino", "favoritos_radio": "Favoritos de radio", "radio_dab": "Radio DAB+", "repetidor_bm": "BrandMeister", "enlace_radio": "Perfil de enlace", "calculadora_radio": "Calculadora de radio",
+             "observaciones": "Estaciones cercanas", "propagacion": "Propagación VHF", "condiciones_hf": "Condiciones HF", "repetidores": "Repetidores", "cobertura_radio": "Cobertura de repetidores", "radio_fm": "Radio FM", "estado_servicio": "Estado del servicio", "salida_directo": "Salida en directo", "memorias_radio": "Memorias de radio", "radio_ruta": "Radio por el camino", "favoritos_radio": "Favoritos de radio", "buscar_radio": "Buscar radio", "sintonizar_ruta": "Sintoniza por el camino", "proponer_repetidor": "Proponer repetidor", "radio_dab": "Radio DAB+", "repetidor_bm": "BrandMeister", "enlace_radio": "Perfil de enlace", "calculadora_radio": "Calculadora de radio",
              "satelites": "Pasos de satélite", "astro": "Sol y luna", "portatil": "Operación portátil", "ventanas_radio": "Ventanas de radio",
              "locator": "Locator", "anotar_qso": "Anotar contacto", "probabilidades": "Probabilidades (conjuntos)",
              "proximas_horas": "Próximas 3 horas", "acierto_modelos": "Acierto de los modelos", "cluster_dx": "Clúster DX", "aprs_cerca": "APRS cercano",

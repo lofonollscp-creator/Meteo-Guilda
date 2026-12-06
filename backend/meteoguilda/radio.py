@@ -202,7 +202,7 @@ def upsert_repeater(r: dict) -> int:
 
 
 _REP_SEL = ("id, name, callsign, band, freq_mhz, shift_khz, tone_hz, mode, network, color_code, dmr_id, power_w, height_m, range_km, "
-            "city, website, source, last_seen, ST_Y(geom::geometry) AS lat, ST_X(geom::geometry) AS lon, coverage IS NOT NULL AS has_coverage")
+            "city, website, source, last_seen, precision_km, ST_Y(geom::geometry) AS lat, ST_X(geom::geometry) AS lon, coverage IS NOT NULL AS has_coverage")
 
 
 def list_repeaters(bbox: tuple[float, float, float, float] | None = None, band: str | None = None, mode: str | None = None,

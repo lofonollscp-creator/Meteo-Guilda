@@ -235,8 +235,8 @@ async def radio_ruta(request: Request, req: RutaRadioIn):
 
 # ---------- favoritos ----------
 class FavIn(BaseModel):
-    tipo: Literal["repetidor", "emisora"]
-    ref: str = Field(min_length=1, max_length=40)
+    tipo: Literal["repetidor", "emisora", "radio"]
+    ref: str = Field(min_length=1, max_length=60)
     nombre: str | None = Field(None, max_length=80)
 
 
@@ -262,11 +262,19 @@ def anadir(sub: str, f: FavIn) -> dict:
     return {"id": r["id"]}
 
 
-async def detallar(http, favs: list[dict]) -> list[dict]:
-    """Añade a cada favorito su ficha (repetidor o centro emisor) y, en los DMR, si está conectado a BrandMeister."""
+async def detallar(http, favs: list[dict], lat: float | None = None, lon: float | None = None) -> list[dict]:
+    """Añade a cada favorito su ficha (repetidor o centro emisor) y, en los DMR, si está conectado a BrandMeister. Las radios
+    (tipo «radio») traen sus frecuencias más cercanas a lat/lon."""
     out = []
     for f in favs:
         d = {**f}
+        if f["tipo"] == "radio":
+            b = await asyncio.to_thread(radiodifusion.buscar, f["ref"], lat, lon, 150, 1)
+            if b["radios"]:
+                r = b["radios"][0]
+                d["radio"] = {"nombre": r["radio"], "llega_aqui": r["llega_aqui"], "fm": r["fm"][:4], "dab": r["dab"][:2]}
+            out.append(d)
+            continue
         if f["tipo"] == "repetidor" and f["ref"].isdigit():
             r = await asyncio.to_thread(radio.get_repeater, int(f["ref"]), False)
             if r:
@@ -284,11 +292,12 @@ async def detallar(http, favs: list[dict]) -> list[dict]:
 
 
 @router.get("/api/radio/favoritos")
-async def favoritos(request: Request):
-    """Tus repetidores y centros emisores favoritos con su ficha y, en los DMR, si están conectados a BrandMeister ahora."""
+async def favoritos(request: Request, lat: float | None = Query(None, ge=-90, le=90), lon: float | None = Query(None, ge=-180, le=180)):
+    """Tus repetidores, centros emisores y radios favoritos con su ficha; en los DMR, si están conectados a BrandMeister ahora; en las
+    radios, sus frecuencias más cercanas a lat/lon y si llegan ahí."""
     sub = current(request)["sub"]
     favs = await asyncio.to_thread(de_persona, sub)
-    return {"favoritos": await detallar(request.app.state.http, favs), "maximo": MAX_FAVORITOS}
+    return {"favoritos": await detallar(request.app.state.http, favs, lat, lon), "maximo": MAX_FAVORITOS}
 
 
 @router.post("/api/radio/favoritos")
@@ -299,6 +308,11 @@ async def favorito_nuevo(request: Request, f: FavIn):
         raise HTTPException(404, "Repetidor no encontrado")
     if f.tipo == "emisora" and not radiodifusion.sitio(f.ref):
         raise HTTPException(404, "Centro emisor no encontrado")
+    if f.tipo == "radio":
+        k = radiodifusion.coincidencias(f.ref)
+        if not k:
+            raise HTTPException(404, "No conozco ninguna radio con ese nombre")
+        f = FavIn(tipo="radio", ref=radiodifusion._nombres()[k[0]][:60], nombre=f.nombre)
     return await asyncio.to_thread(anadir, sub, f)
 
 
