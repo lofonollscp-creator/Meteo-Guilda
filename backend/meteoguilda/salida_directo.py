@@ -21,16 +21,25 @@ def _iso(t: datetime | None) -> str | None:
 
 
 def luz(lat: float, lon: float, ahora: datetime) -> dict:
-    """Puesta de sol y fin del crepúsculo civil de hoy (o de mañana si ya pasaron), y minutos de luz que quedan."""
+    """Salida y puesta de sol, fin del crepúsculo civil y minutos de luz que quedan. De noche (antes del alba o tras el crepúsculo)
+    da la próxima salida y la puesta de ese día."""
     dia = ahora.date()
-    _, _, puesta = astro.sun_event(lat, lon, dia)
+    alba, _, puesta = astro.sun_event(lat, lon, dia)
     _, _, civil = astro.sun_event(lat, lon, dia, -6.0)
-    if puesta and civil and civil < ahora:
-        _, _, puesta = astro.sun_event(lat, lon, dia + timedelta(days=1))
-        _, _, civil = astro.sun_event(lat, lon, dia + timedelta(days=1), -6.0)
-        return {"puesta": _iso(puesta), "fin_crepusculo": _iso(civil), "minutos_luz": 0, "de_noche": True}
+    if civil and civil < ahora:
+        dia += timedelta(days=1)
+        alba, _, puesta = astro.sun_event(lat, lon, dia)
+        _, _, civil = astro.sun_event(lat, lon, dia, -6.0)
+    if alba and ahora < alba:
+        return {"salida": _iso(alba), "puesta": _iso(puesta), "fin_crepusculo": _iso(civil), "minutos_luz": 0, "de_noche": True}
     mins = max(int((puesta - ahora).total_seconds() // 60), 0) if puesta else None
-    return {"puesta": _iso(puesta), "fin_crepusculo": _iso(civil), "minutos_luz": mins, "de_noche": bool(puesta and puesta < ahora)}
+    return {"salida": _iso(alba), "puesta": _iso(puesta), "fin_crepusculo": _iso(civil), "minutos_luz": mins, "de_noche": False,
+            "crepusculo": bool(puesta and puesta < ahora)}
+
+
+def relevantes(avisos: list[dict]) -> list[dict]:
+    """Fuera los avisos de nivel verde (Meteoalerta los publica como «Minor»: sin riesgo)."""
+    return [a for a in avisos if str(a.get("severidad") or "").lower() != "minor" and "nivel verde" not in str(a.get("evento") or "").lower()]
 
 
 def componer(ah: dict | None, sol: dict, avisos: list[dict], ahora: datetime, hasta: datetime | None = None) -> dict:
@@ -56,8 +65,8 @@ def componer(ah: dict | None, sol: dict, avisos: list[dict], ahora: datetime, ha
         nivel = max(nivel, 1)
         motivos.append(f"Lluvia hacia las {empieza}")
     m = sol.get("minutos_luz")
-    if sol.get("de_noche"):
-        motivos.append("Ya es de noche")
+    if sol.get("de_noche") or sol.get("crepusculo"):
+        motivos.append("Ya es de noche" if sol.get("de_noche") else "Está anocheciendo")
     elif m is not None and m <= 45:
         nivel = max(nivel, 1)
         motivos.append(f"Quedan {m} min de luz")
@@ -91,7 +100,7 @@ async def directo(request: Request, lat: float = Query(ge=-90, le=90), lon: floa
         hasta = hasta.replace(tzinfo=timezone.utc)
     ah = await ahora_mod.obtener(H(request), lat, lon)
     try:
-        av = avisos_mod.para_punto(await avisos_mod.todos(H(request)), lat, lon)["avisos"]
+        av = relevantes(avisos_mod.para_punto(await avisos_mod.todos(H(request)), lat, lon)["avisos"])
     except Exception:  # noqa: BLE001
         av = []
     if ah is None and not av:

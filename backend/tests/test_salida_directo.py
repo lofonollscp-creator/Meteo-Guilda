@@ -17,7 +17,15 @@ def test_luz():
     s = sd.luz(41.55, 2.1, AHORA)
     assert not s["de_noche"] and 60 < s["minutos_luz"] < 180 and s["puesta"].startswith("2026-12-06T16")
     n = sd.luz(41.55, 2.1, datetime(2026, 12, 6, 22, 0, tzinfo=timezone.utc))
-    assert n["de_noche"] and n["minutos_luz"] == 0 and n["puesta"].startswith("2026-12-07")
+    assert n["de_noche"] and n["minutos_luz"] == 0 and n["puesta"].startswith("2026-12-07") and n["salida"].startswith("2026-12-07T07")
+    m = sd.luz(41.55, 2.1, datetime(2026, 12, 6, 1, 0, tzinfo=timezone.utc))          # madrugada: antes del alba
+    assert m["de_noche"] and m["minutos_luz"] == 0 and m["salida"].startswith("2026-12-06T07")
+
+
+def test_avisos_verdes_fuera():
+    av = [{"evento": "Aviso de temperaturas máximas de nivel verde", "severidad": "Minor", "nivel": 1},
+          {"evento": "Aviso de vientos de nivel amarillo", "severidad": "Moderate", "nivel": 1}]
+    assert [a["evento"] for a in sd.relevantes(av)] == ["Aviso de vientos de nivel amarillo"]
 
 
 def test_componer_tranquilo_y_lluvia():
@@ -61,3 +69,12 @@ async def test_asistente(monkeypatch):
     env = at.Entorno(app=None, http=None, sub=None)
     r = await at.ejecutar(env, "salida_directo", {"lugar": "Montserrat", "hasta": "18:30"})
     assert r["ok"] and llamadas[-1][0] == "/api/salida/directo" and "T18:30" in llamadas[-1][1]["hasta"]
+
+
+def test_avisos_para_punto_sin_verdes():
+    from meteoguilda import avisos
+    anillo = [(41.0, 2.0), (41.0, 2.5), (41.5, 2.5), (41.5, 2.0)]
+    base = {"poligonos": [anillo], "nivel": 1}
+    r = avisos.para_punto([{**base, "evento": "Aviso de temperaturas máximas de nivel verde", "severidad": "minor"},
+                           {**base, "evento": "Aviso de vientos de nivel amarillo", "severidad": "moderate"}], 41.2, 2.2)
+    assert [a["evento"] for a in r["avisos"]] == ["Aviso de vientos de nivel amarillo"]
