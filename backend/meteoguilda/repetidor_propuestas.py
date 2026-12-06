@@ -8,6 +8,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
+import os
+from datetime import datetime
 from typing import Literal
 
 from fastapi import APIRouter, Header, HTTPException, Request
@@ -19,6 +22,16 @@ from .db import pool
 
 router = APIRouter()
 MAX_PENDIENTES = 20
+log = logging.getLogger("meteoguilda.propuestas")
+
+
+def revisores() -> set[str]:
+    """Cuentas que revisan propuestas (MG_ADMIN_SUBS): desde la app, el MCP o el asistente, con su sesión."""
+    return {s.strip() for s in os.environ.get("MG_ADMIN_SUBS", "").split(",") if s.strip()}
+
+
+def es_revisor(sub: str | None) -> bool:
+    return bool(sub) and sub in revisores()
 
 
 class DatosRep(BaseModel):
@@ -53,6 +66,11 @@ class PropuestaIn(BaseModel):
         return self
 
 
+class Resolucion(BaseModel):
+    aprobar: bool
+    nota: str | None = Field(None, max_length=300)
+
+
 def _posicion(d: dict) -> tuple[float, float, float | None] | None:
     if d.get("lat") is not None and d.get("lon") is not None:
         return d["lat"], d["lon"], None
@@ -85,10 +103,11 @@ def bajas() -> set[tuple[str, float]]:
             if f["datos"].get("callsign") and f["datos"].get("freq_mhz")}
 
 
-def de_persona(sub: str) -> list[dict]:
+def de_persona(sub: str, desde: datetime | None = None) -> list[dict]:
+    """Las propuestas de una persona; con `desde`, solo las revisadas después (para avisar en la app)."""
     with pool().connection() as con:
         filas = con.execute("SELECT id, accion, repetidor, datos, comentario, estado, nota, creado, revisado FROM repetidor_propuestas "
-                            "WHERE sub = %s ORDER BY id DESC", [sub]).fetchall()
+                            "WHERE sub = %s AND (%s::timestamptz IS NULL OR revisado > %s) ORDER BY id DESC", [sub, desde, desde]).fetchall()
     return [{**f, "creado": f["creado"].isoformat(), "revisado": f["revisado"].isoformat() if f["revisado"] else None} for f in filas]
 
 
@@ -145,7 +164,32 @@ def resolver(pid: int, aprobar: bool, nota: str | None) -> dict:
     with pool().connection() as con:
         con.execute("UPDATE repetidor_propuestas SET estado = %s, nota = %s, revisado = now() WHERE id = %s",
                     ["aprobada" if aprobar else "rechazada", (nota or "").strip() or None, pid])
+    avisar(p, aprobar, nota)
     return {"id": pid, "estado": "aprobada" if aprobar else "rechazada", "repetidor": rid}
+
+
+def _que(p: dict) -> str:
+    d = p.get("datos") or {}
+    q = " ".join(str(x) for x in (d.get("callsign"), f"{d['freq_mhz']:g} MHz" if d.get("freq_mhz") else None) if x)
+    return {"nuevo": "El repetidor", "corregir": "La corrección de", "baja": "La baja de"}[p["accion"]] + (f" {q}" if q else f" #{p.get('repetidor')}")
+
+
+def avisar(p: dict, aprobar: bool, nota: str | None) -> int:
+    """Push a los dispositivos de quien la propuso (si tiene las notificaciones activadas). Nunca hace fallar la revisión."""
+    from . import push
+    try:
+        with pool().connection() as con:
+            subs = con.execute("SELECT endpoint FROM push_subs WHERE sub = %s", [p["sub"]]).fetchall()
+            n = 0
+            for s in subs:
+                n += push.encolar(con, s["endpoint"], "Propuesta de repetidor " + ("aprobada" if aprobar else "rechazada"),
+                                  _que(p) + (" ya está publicado." if aprobar and p["accion"] != "baja" else " se ha aplicado." if aprobar
+                                             else " no se ha publicado.") + (f" {nota.strip()}" if nota and nota.strip() else ""),
+                                  "/#/radio/repetidores", clave=f"prop:{p['id']}")
+            return n
+    except Exception as e:  # noqa: BLE001
+        log.warning("No se pudo avisar de la propuesta %s: %s", p.get("id"), e)
+        return 0
 
 
 # ---------- API ----------
@@ -158,10 +202,30 @@ async def proponer(request: Request, p: PropuestaIn):
 
 
 @router.get("/api/repetidores/propuestas/mias")
-async def mias(request: Request):
-    """Tus propuestas de repetidores y en qué estado están (pendiente, aprobada, rechazada)."""
+async def mias(request: Request, desde: datetime | None = None):
+    """Tus propuestas de repetidores y en qué estado están (pendiente, aprobada, rechazada). Con `desde` (ISO 8601), solo las
+    revisadas después: la app lo usa para avisarte. `revisor` dice si tu cuenta puede revisar las de los demás."""
     sub = current(request)["sub"]
-    return {"propuestas": await asyncio.to_thread(de_persona, sub)}
+    return {"propuestas": await asyncio.to_thread(de_persona, sub, desde), "revisor": es_revisor(sub)}
+
+
+def _revisor(request: Request) -> None:
+    if not es_revisor(current(request)["sub"]):
+        raise HTTPException(403, "Solo las cuentas de revisión pueden ver y resolver propuestas")
+
+
+@router.get("/api/repetidores/propuestas/revision")
+async def revision_lista(request: Request):
+    """Propuestas pendientes de revisar (cuentas de revisión, MG_ADMIN_SUBS)."""
+    _revisor(request)
+    return {"propuestas": await asyncio.to_thread(pendientes)}
+
+
+@router.post("/api/repetidores/propuestas/revision/{pid}")
+async def revision_resolver(request: Request, pid: int, r: Resolucion):
+    """Aprueba (publica el repetidor y avisa a quien lo propuso) o rechaza una propuesta (cuentas de revisión)."""
+    _revisor(request)
+    return await asyncio.to_thread(resolver, pid, r.aprobar, r.nota)
 
 
 @router.get("/api/admin/repetidores/propuestas")
@@ -170,11 +234,6 @@ async def admin_lista(x_admin_token: str | None = Header(None)):
     from .main import _admin
     _admin(x_admin_token)
     return {"propuestas": await asyncio.to_thread(pendientes)}
-
-
-class Resolucion(BaseModel):
-    aprobar: bool
-    nota: str | None = Field(None, max_length=300)
 
 
 @router.post("/api/admin/repetidores/propuestas/{pid}")
