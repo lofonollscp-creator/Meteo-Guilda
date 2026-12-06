@@ -22,6 +22,12 @@ def test_memorias_fm(mini):  # noqa: F811
     assert filas[0].startswith("Location,Name,Frequency,Duplex") and len(filas) == 3
     assert filas[1].split(",")[1:5] == ["CATALUNY", "102.800000", "off", "0.000000"] and ",WFM," in filas[1]
     assert filas[2].split(",")[1] == "INTER"
+    assert rd._nombre_canal({"mhz": 88.1, "radio": "FM local"}) == "L 88.1"
+
+
+def test_alias_rne(monkeypatch):
+    monkeypatch.setattr(rd, "_nombres", lambda: {"rne": "RNE", "rac1": "RAC1"})
+    assert rd.coincidencias("Radio Nacional de España") == ["rne"] and rd.coincidencias("RTVE") == ["rne"]
 
 
 def test_ruta_compacta(mini):  # noqa: F811
