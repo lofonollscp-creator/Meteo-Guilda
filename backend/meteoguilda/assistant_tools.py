@@ -84,6 +84,8 @@ CATALOGO: dict[str, tuple[str, str]] = {
     "repetidores": ("Repetidores de radioafición cercanos a un lugar.", "lugar, km, banda (2m|70cm…), modo (FM|DMR…)"),
     "cobertura_radio": ("QUÉ REPETIDORES LLEGAN a un lugar según su cobertura estimada sobre el relieve (DMR por defecto; también FM, D-STAR, C4FM), "
                         "con frecuencia, desplazamiento, color code o subtono.", "lugar, modo (DMR|FM|D-STAR|C4FM), banda (2m|70cm)"),
+    "estado_servicio": ("ESTADO DEL SERVICIO: si las previsiones salen de datos guardados (límite de Open-Meteo), coberturas de radio "
+                        "pendientes, repetidores y APRS. Úsala si algo parece viejo o falla.", ""),
     "radio_fm": ("EMISORAS DE RADIO FM que se oyen en un lugar (España y Francia) según la cobertura de cada centro emisor, centros cercanos y "
                  "quién emite en una frecuencia («¿qué es el 93.0 aquí?»).", "lugar, mhz"),
     "radio_dab": ("RADIO DIGITAL DAB+ en un lugar: bloques y frecuencias de las redes estatales (España) o centros DAB+ (Francia).", "lugar"),
@@ -775,6 +777,8 @@ async def ejecutar(env: Entorno, nombre: str, a: dict) -> dict:
                    "tramos": px.get("tramos"), "horas": [{k: h.get(k) for k in ("hora", "eur_kwh", "nivel", "periodo")} for h in hs[:36]],
                    "tarifa": r.get("tarifa"), "nota": r.get("nota")}
             return {**out, "ok": True, "resultado": res}
+        if nombre == "estado_servicio":
+            return {**out, "ok": True, "resultado": await _api(env, "GET", "/api/estado-servicio")}
         if nombre == "historico_luz":
             try:
                 dias = min(max(int(float(a.get("dias") or 7)), 1), 30)
@@ -989,6 +993,8 @@ async def ejecutar(env: Entorno, nombre: str, a: dict) -> dict:
         if nombre == "prevision":
             d = await _api(env, "GET", "/api/forecast", params=c)
             r = {"lugar": p["name"], "datos": ai.ai_view(d["datos"], 12)}
+            if d.get("datos_guardados"):
+                r["datos_guardados"] = {**d["datos_guardados"], "nota": "Previsión de datos guardados, no recién calculada: díselo y cuánto tiene."}
             out["tarjeta"] = tarjeta_prevision(p, d["datos"])
         elif nombre == "avisos":
             r = await _api(env, "GET", "/api/avisos", params=c)
@@ -1124,7 +1130,7 @@ def respuesta_para_modelo(llamadas: list[dict], res: list[dict], ultima: bool) -
 
 ETIQUETAS = {"buscar_lugar": "Búsqueda de lugar", "prevision": "Previsión de modelos", "avisos": "Avisos oficiales", "prediccion_oficial": "Predicción oficial", "aire": "Calidad del aire",
              "mar": "Estado del mar", "comparar": "Comparación", "actividad": "Ventanas de actividad", "ruta": "Ruta con meteo",
-             "observaciones": "Estaciones cercanas", "propagacion": "Propagación VHF", "condiciones_hf": "Condiciones HF", "repetidores": "Repetidores", "cobertura_radio": "Cobertura de repetidores", "radio_fm": "Radio FM", "radio_dab": "Radio DAB+", "repetidor_bm": "BrandMeister", "enlace_radio": "Perfil de enlace", "calculadora_radio": "Calculadora de radio",
+             "observaciones": "Estaciones cercanas", "propagacion": "Propagación VHF", "condiciones_hf": "Condiciones HF", "repetidores": "Repetidores", "cobertura_radio": "Cobertura de repetidores", "radio_fm": "Radio FM", "estado_servicio": "Estado del servicio", "radio_dab": "Radio DAB+", "repetidor_bm": "BrandMeister", "enlace_radio": "Perfil de enlace", "calculadora_radio": "Calculadora de radio",
              "satelites": "Pasos de satélite", "astro": "Sol y luna", "portatil": "Operación portátil", "ventanas_radio": "Ventanas de radio",
              "locator": "Locator", "anotar_qso": "Anotar contacto", "probabilidades": "Probabilidades (conjuntos)",
              "proximas_horas": "Próximas 3 horas", "acierto_modelos": "Acierto de los modelos", "cluster_dx": "Clúster DX", "aprs_cerca": "APRS cercano",

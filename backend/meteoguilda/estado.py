@@ -63,3 +63,46 @@ def estado() -> dict:
     out["alertas"] = vigilante.alertas(out)
     out["semaforo"] = vigilante.semaforo(out["alertas"])
     return out
+
+
+def _frase_publica(om: dict, aprs_s: int | None, cob: dict) -> tuple[str, str]:
+    """(nivel ok|aviso|mal, frase) para quien usa la app."""
+    if om.get("frenado"):
+        return "mal", ("Las previsiones salen de datos guardados: Open-Meteo ha llegado a su límite de consultas hasta "
+                       + (time.strftime("%H:%M UTC", time.gmtime(om["frenado_hasta"])) if om.get("frenado_hasta") else "más tarde") + ".")
+    if max(om.get("porcentaje", {}).values() or [0]) >= 70:
+        return "aviso", "Vamos justos de consultas de previsión: puede que algunas tarden o salgan de datos guardados."
+    if aprs_s is not None and aprs_s > 1800:
+        return "aviso", "Las estaciones APRS no envían datos desde hace más de media hora; el resto funciona."
+    pend = (cob.get("repetidores", {}).get("pendientes") or 0) + (cob.get("radiodifusion", {}).get("pendientes") or 0)
+    if pend:
+        return "ok", f"Todo funciona. Quedan {pend} coberturas de radio por calcular (se hacen poco a poco en segundo plano)."
+    return "ok", "Todo funciona con normalidad."
+
+
+def publico() -> dict:
+    """Estado del servicio para cualquier persona con sesión: cuota de previsiones, coberturas de radio, repetidores y APRS.
+    Sin datos de personas, claves ni detalles internos."""
+    from . import radiodifusion
+    base_ok = db.available()
+    _q = _uno if base_ok else (lambda *a: {})
+    om = cuota.estado()
+    obs = _q("SELECT max(ts) AS ult FROM obs")
+    rep = _q("SELECT count(*) AS total, count(coverage) AS cob, max(updated_at) AS sync FROM repeaters")
+    try:
+        rd_total = sum(1 for s in radiodifusion.datos()["sitios"] if radiodifusion.calculable(s))
+        rd_hechas = len(radiodifusion.coberturas()) if base_ok else None
+    except Exception:  # noqa: BLE001
+        rd_total, rd_hechas = None, None
+    cob = {"repetidores": {"calculadas": rep.get("cob"), "total": rep.get("total"),
+                           "pendientes": (rep["total"] - rep["cob"]) if rep.get("total") is not None else None},
+           "radiodifusion": {"calculadas": rd_hechas, "total": rd_total,
+                             "pendientes": (rd_total - rd_hechas) if rd_total is not None and rd_hechas is not None else None}}
+    aprs_s = _edad(obs.get("ult"))
+    nivel, frase = _frase_publica(om, aprs_s, cob)
+    return {"nivel": nivel, "frase": frase, "hora": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%MZ"), "base_datos": base_ok,
+            "previsiones": {"porcentaje_cuota": om["porcentaje"], "datos_guardados": om["frenado"],
+                            "hasta": datetime.fromtimestamp(om["frenado_hasta"], timezone.utc).isoformat(timespec="minutes") if om.get("frenado_hasta") else None,
+                            "motivo": om.get("motivo"), "reserva_para_personas_pct": round(100 * (om["margen"] - om.get("reserva_fondo", 0.5)))},
+            "coberturas": cob, "repetidores": {"total": rep.get("total"), "sincronizados_hace_h": None if not rep.get("sync") else round(_edad(rep["sync"]) / 3600, 1)},
+            "aprs": {"ultimo_dato_hace_min": None if aprs_s is None else round(aprs_s / 60)}}

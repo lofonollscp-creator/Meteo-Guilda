@@ -77,6 +77,15 @@ def limit(request: Request, bucket: str) -> None:
     q.append(now)
 
 
+def datos_guardados(hit: tuple[float, dict], e: Exception | None = None, ahora: float | None = None) -> dict:
+    """Copia del resumen guardado con `datos_guardados` {desde, edad_min, motivo}: la app y el asistente avisan de que no es reciente."""
+    ahora = time.time() if ahora is None else ahora
+    cuota_txt = isinstance(e, cuota_mod.CuotaAgotada) or (isinstance(e, httpx.HTTPStatusError) and e.response.status_code == 429)
+    return {**hit[1], "datos_guardados": {
+        "desde": datetime.fromtimestamp(hit[0], timezone.utc).isoformat(timespec="minutes"), "edad_min": round((ahora - hit[0]) / 60),
+        "motivo": "La fuente de previsiones (Open-Meteo) ha llegado a su límite de consultas" if cuota_txt else "La fuente de previsiones no responde ahora"}}
+
+
 async def get_summary(http: httpx.AsyncClient, lat: float, lon: float, force: bool = False) -> dict:
     k = _key(lat, lon)
     async with _locks[("s", k)]:
@@ -99,10 +108,10 @@ async def get_summary(http: httpx.AsyncClient, lat: float, lon: float, force: bo
             if slug:                  # lugares principales: guarda lo previsto (crudo) para verificarlo luego (ver verif.py)
                 await asyncio.to_thread(verif.registrar, raw, slug)
                 await asyncio.to_thread(ensemble_mod.registrar, slug, lat, lon)
-        except httpx.HTTPError:
-            if hit:   # la fuente limita o falla: mejor datos de hace unas horas que un error
+        except httpx.HTTPError as e:
+            if hit:   # la fuente limita o falla: mejor datos de hace unas horas que un error, pero diciéndolo
                 log.warning("Open-Meteo no responde; se usan datos guardados de %s", k)
-                return hit[1]
+                return datos_guardados(hit, e)
             raise
         _summaries[k] = (time.time(), summary)
         if len(_summaries) > 500:
@@ -149,6 +158,8 @@ async def build_forecast(http: httpx.AsyncClient, lat: float, lon: float, force:
         await _asertividad(ctx, lat, lon)
         out = {"pronostico": ai.rules_forecast(ctx).model_dump(), "origen": "reglas", "modelo_ia": None, "datos": ctx,
                "generado": int(time.time())}
+        if summary.get("datos_guardados"):          # no se guarda: la siguiente petición vuelve a intentarlo con la fuente
+            return {**out, "datos_guardados": summary["datos_guardados"]}
         _forecasts[k] = (time.time(), out)
         if len(_forecasts) > 500:
             _forecasts.pop(next(iter(_forecasts)))
@@ -359,13 +370,13 @@ async def lifespan(app: FastAPI):
     for problema in configuracion.avisos():
         log.warning("configuración sospechosa: %s", problema)
     if os.environ.get("MG_PREGEN") == "1":
-        tasks.append(asyncio.create_task(pregen_loop(app.state.http)))
-        tasks.append(asyncio.create_task(verif_loop(app.state.http)))
-        tasks.append(asyncio.create_task(reputacion.bucle(app.state.http)))
-        tasks.append(asyncio.create_task(push.bucle(app.state.http, (lambda la, lo: get_summary(app.state.http, la, lo), lambda la, lo: mar_mod.fetch(app.state.http, la, lo)),
-                                                    app.state.fuentes_alertas)))      # notificaciones push (un solo proceso: el que tiene MG_PREGEN)
+        tasks.append(asyncio.create_task(cuota_mod.en_fondo("pregeneracion", pregen_loop(app.state.http))))
+        tasks.append(asyncio.create_task(cuota_mod.en_fondo("verificacion", verif_loop(app.state.http))))
+        tasks.append(asyncio.create_task(cuota_mod.en_fondo("reputacion", reputacion.bucle(app.state.http))))
+        tasks.append(asyncio.create_task(cuota_mod.en_fondo("avisos", push.bucle(app.state.http, (lambda la, lo: get_summary(app.state.http, la, lo), lambda la, lo: mar_mod.fetch(app.state.http, la, lo)),
+                                                    app.state.fuentes_alertas))))      # notificaciones push (un solo proceso: el que tiene MG_PREGEN)
     if os.environ.get("MG_REPEATERS_SYNC") == "1":
-        tasks.append(asyncio.create_task(repeaters_loop(app.state.http)))
+        tasks.append(asyncio.create_task(cuota_mod.en_fondo("coberturas", repeaters_loop(app.state.http))))
     yield
     for t in tasks:
         t.cancel()
@@ -1566,6 +1577,13 @@ class RepIn(BaseModel):
     lat: float = Field(ge=-90, le=90)
     lon: float = Field(ge=-180, le=180)
     source: str | None = None
+
+
+@app.get("/api/estado-servicio")
+async def estado_servicio():
+    """Estado del servicio en lenguaje llano (nivel ok|aviso|mal y una frase): si las previsiones salen de datos guardados por la cuota
+    de Open-Meteo, cuánta cuota se lleva, coberturas de radio calculadas y pendientes, repetidores y APRS. Sin datos de personas."""
+    return await asyncio.to_thread(estado_mod.publico)
 
 
 @app.get("/api/admin/estado")

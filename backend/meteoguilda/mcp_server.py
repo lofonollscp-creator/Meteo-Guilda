@@ -356,6 +356,13 @@ async def repeater_coverage_map(south: float, west: float, north: float, east: f
 
 
 @mcp.tool()
+async def service_status() -> dict:
+    """Estado de Radio Guilda en lenguaje llano: si las previsiones salen de datos guardados (cuota de Open-Meteo), coberturas de radio
+    pendientes, repetidores y APRS. Úsalo cuando algo parezca desactualizado."""
+    return await _call("GET", "/api/estado-servicio")
+
+
+@mcp.tool()
 async def broadcast_radio_at(lat: float, lon: float, mhz: float | None = None) -> dict:
     """Radio FM en un punto (España y Francia): qué emisoras se oyen según la cobertura estimada de cada centro emisor, los centros
     cercanos y, con mhz, quién emite en esa frecuencia por la zona. España con frecuencia, red y potencia; Francia solo sitios (ANFR)."""
