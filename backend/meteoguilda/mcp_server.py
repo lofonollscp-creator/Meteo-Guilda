@@ -384,9 +384,44 @@ async def radio_favorites(ctx: Context) -> dict:
 
 
 @mcp.tool()
-async def add_radio_favorite(ctx: Context, kind: Literal["repetidor", "emisora"], ref: str, name: str | None = None) -> dict:
-    """Guarda un favorito de radio: kind=repetidor con ref = id del repetidor, o kind=emisora con ref = id del centro emisor. Requiere OAuth."""
+async def add_radio_favorite(ctx: Context, kind: Literal["repetidor", "emisora", "radio"], ref: str, name: str | None = None) -> dict:
+    """Guarda un favorito de radio: kind=repetidor con ref = id del repetidor, kind=emisora con ref = id del centro emisor, o
+    kind=radio con ref = nombre de la radio (RAC1, France Inter…). Requiere OAuth."""
     return await _as(_need_who(ctx), "POST", "/api/radio/favoritos", json={"tipo": kind, "ref": ref, "nombre": name})
+
+
+@mcp.tool()
+async def find_radio_station(name: str, lat: float | None = None, lon: float | None = None, max_km: float = 150) -> dict:
+    """Busca una radio por su nombre (RAC1, Catalunya Ràdio, France Inter, Canal Sur…) en España y Francia: frecuencias FM (centro,
+    potencia, RDS) y bloques DAB+ con su múltiplex; con lat/lon, de la más cercana a la más lejana y si llega ahí (cobertura estimada)."""
+    return await _call("GET", "/api/radiodifusion/buscar", params={"q": name, "lat": lat, "lon": lon, "km": max_km})
+
+
+@mcp.tool()
+async def radio_station_along_route(coords: list[list[float]], station: str | None = None, step_km: float = 5) -> dict:
+    """Sintoniza por el camino: coords [[lat, lon], …] de la ruta. Con station, en qué frecuencia FM oírla en cada tramo y dónde cambiar
+    (cambios: desde_km, hasta_km, mhz, centro); sin station, qué radios se oyen en más parte del recorrido."""
+    return await _call("POST", "/api/radiodifusion/ruta", json={"coords": coords, "radio": station, "paso_km": step_km})
+
+
+@mcp.tool()
+async def propose_repeater(ctx: Context, action: Literal["nuevo", "corregir", "baja"], repeater_id: int | None = None,
+                           callsign: str | None = None, freq_mhz: float | None = None, shift_khz: int | None = None,
+                           tone_hz: float | None = None, mode: Literal["FM", "DMR", "D-STAR", "C4FM"] | None = None,
+                           color_code: int | None = None, lat: float | None = None, lon: float | None = None,
+                           locator: str | None = None, city: str | None = None, comment: str | None = None) -> dict:
+    """Propón un repetidor nuevo (callsign, freq_mhz y lat/lon o locator), una corrección (repeater_id y los datos que cambian) o
+    una baja (repeater_id). Queda pendiente hasta que la administración la revisa. Requiere OAuth."""
+    datos = {k: v for k, v in {"callsign": callsign, "freq_mhz": freq_mhz, "shift_khz": shift_khz, "tone_hz": tone_hz, "mode": mode,
+                                "color_code": color_code, "lat": lat, "lon": lon, "locator": locator, "city": city}.items() if v is not None}
+    return await _as(_need_who(ctx), "POST", "/api/repetidores/propuestas",
+                     json={"accion": action, "repetidor": repeater_id, "datos": datos, "comentario": comment})
+
+
+@mcp.tool()
+async def my_repeater_proposals(ctx: Context) -> dict:
+    """Tus propuestas de repetidores y su estado (pendiente, aprobada, rechazada). Requiere OAuth."""
+    return await _as(_need_who(ctx), "GET", "/api/repetidores/propuestas/mias")
 
 
 @mcp.tool()

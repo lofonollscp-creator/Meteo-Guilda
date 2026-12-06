@@ -45,6 +45,23 @@ ALTER TABLE repeaters ADD COLUMN IF NOT EXISTS website     TEXT;
 ALTER TABLE repeaters ADD COLUMN IF NOT EXISTS last_seen   TIMESTAMPTZ;
 ALTER TABLE repeaters ADD COLUMN IF NOT EXISTS updated_at  TIMESTAMPTZ DEFAULT now();
 CREATE INDEX IF NOT EXISTS rep_call ON repeaters (callsign);
+ALTER TABLE repeaters ADD COLUMN IF NOT EXISTS precision_km REAL;   -- posición aproximada (p. ej. por localizador): ± km
+
+-- Propuestas de la comunidad: repetidores nuevos, correcciones o bajas; se publican al aprobarlas (paquete R3)
+CREATE TABLE IF NOT EXISTS repetidor_propuestas (
+  id          BIGSERIAL PRIMARY KEY,
+  sub         TEXT NOT NULL,
+  accion      TEXT NOT NULL CHECK (accion IN ('nuevo', 'corregir', 'baja')),
+  repetidor   BIGINT,
+  datos       JSONB NOT NULL DEFAULT '{}',
+  comentario  TEXT,
+  estado      TEXT NOT NULL DEFAULT 'pendiente' CHECK (estado IN ('pendiente', 'aprobada', 'rechazada')),
+  nota        TEXT,
+  creado      TIMESTAMPTZ NOT NULL DEFAULT now(),
+  revisado    TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS rep_prop_sub ON repetidor_propuestas (sub);
+CREATE INDEX IF NOT EXISTS rep_prop_estado ON repetidor_propuestas (estado);
 
 -- Perfiles anónimos (clave secreta) para sincronizar favoritos y cuaderno entre dispositivos, API y MCP
 CREATE TABLE IF NOT EXISTS profiles (
@@ -295,14 +312,18 @@ CREATE TABLE IF NOT EXISTS radiodifusion_cobertura (
   radio_km      REAL,
   calculada_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+ALTER TABLE radiodifusion_cobertura ADD COLUMN IF NOT EXISTS firma TEXT;   -- parámetros del centro con que se calculó
 
 -- Favoritos de radio de cada persona: repetidores (ref = id) y centros emisores FM/DAB+ (ref = id del sitio). Ver radio_practica.py
 CREATE TABLE IF NOT EXISTS radio_favoritos (
   id      BIGSERIAL PRIMARY KEY,
   sub     TEXT NOT NULL,
-  tipo    TEXT NOT NULL CHECK (tipo IN ('repetidor', 'emisora')),
+  tipo    TEXT NOT NULL CHECK (tipo IN ('repetidor', 'emisora', 'radio')),
   ref     TEXT NOT NULL,
   nombre  TEXT,
   creado  TIMESTAMPTZ NOT NULL DEFAULT now(),
   UNIQUE (sub, tipo, ref)
 );
+-- «radio» (dic-2026): una radio por su nombre (ref = nombre), no un centro emisor
+ALTER TABLE radio_favoritos DROP CONSTRAINT IF EXISTS radio_favoritos_tipo_check;
+ALTER TABLE radio_favoritos ADD CONSTRAINT radio_favoritos_tipo_check CHECK (tipo IN ('repetidor', 'emisora', 'radio'));
