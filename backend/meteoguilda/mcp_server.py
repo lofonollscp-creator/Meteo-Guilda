@@ -830,6 +830,24 @@ async def driving_brief(lat: float, lon: float, radio: str | None = None) -> dic
 
 
 @mcp.tool()
+async def today_overview(lat: float, lon: float, name: str | None = None, places: list[dict] | None = None, activities: bool = True) -> dict:
+    """PANORAMA DE HOY en una sola consulta (lo que usa la pantalla Hoy de la app): previsión, lectura de IA ya generada, astro, avisos,
+    mar, precisión y ventanas de actividades del punto, y previsión de otros lugares (`places`: [{id, lat, lon, name}] o [{id, place}],
+    ≤12). Cada sección es la respuesta de su ruta; las que fallan salen en `errores`."""
+    body = {"casa": {"id": "casa", "lat": lat, "lon": lon, "name": name}, "lugares": places or [], "ajustes": False,
+            "actividades": None if activities else []}
+    return await _call("POST", "/api/inicio", json={k: v for k, v in body.items() if v is not None})
+
+
+@mcp.tool()
+async def service_performance(days: int = 14, route: str | None = None) -> dict:
+    """Rendimiento de Meteo Guilda: rutas de la API más lentas desde el último arranque (mediana, p95 y máximo en ms), histórico diario
+    (de una ruta como «GET /api/forecast» o de todas) y métricas de la app de iPhone por build (arranque, segundos hasta ver datos en Hoy
+    con red y desde lo guardado, bloqueos, peticiones). `frase` lo resume."""
+    return await _call("GET", "/api/rendimiento", params={k: v for k, v in {"dias": days, "ruta": route}.items() if v is not None})
+
+
+@mcp.tool()
 async def ask_assistant(ctx: Context, question: str, lat: float | None = None, lon: float | None = None, name: str | None = None,
                         voice: bool = False) -> dict:
     """Pregunta al asistente de Meteo Guilda (tu proveedor y modelo de Ajustes; consume tokens). Recibe los datos reales del lugar (lat+lon) y de tu ubicación

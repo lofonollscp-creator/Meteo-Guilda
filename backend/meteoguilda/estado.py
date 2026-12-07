@@ -114,8 +114,13 @@ def publico() -> dict:
                              "pendientes": (rd_total - rd_hechas) if rd_total is not None and rd_hechas is not None else None}}
     aprs_s = _edad(obs.get("ult"))
     aemet = aemet_publico()
+    try:
+        from . import rendimiento
+        rend = rendimiento.breve()
+    except Exception:  # noqa: BLE001
+        rend = None
     nivel, frase = _frase_publica(om, aprs_s, cob, aemet)
-    return {"nivel": nivel, "frase": frase, "hora": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%MZ"), "base_datos": base_ok,
+    return {"nivel": nivel, "frase": frase, "hora": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%MZ"), "base_datos": base_ok, "rendimiento": rend,
             "previsiones": {"porcentaje_cuota": om["porcentaje"], "datos_guardados": om["frenado"],
                             "hasta": datetime.fromtimestamp(om["frenado_hasta"], timezone.utc).isoformat(timespec="minutes") if om.get("frenado_hasta") else None,
                             "motivo": om.get("motivo"), "reserva_para_personas_pct": round(100 * (om["margen"] - om.get("reserva_fondo", 0.5)))},

@@ -44,7 +44,7 @@ from . import cuota as cuota_mod
 from .cuota import cuota as cuota_om, hook_antes as _cuota_antes, hook_despues as _cuota_despues
 from . import seguridad
 from . import errores_en, textos_en
-from . import assistant_tools, account, activities, airq, auth, oauth, sources, ai, astro, db, geocode, logbook, openmeteo, portable, qc, luz_historico, radio, radio_calc, radio_dmr, radiodifusion, radio_actualizacion, radio_cambios, al_volante, radio_nombres, radio_practica, repetidor_propuestas, repeater_sources, routing, satellites, store
+from . import assistant_tools, account, activities, airq, auth, oauth, sources, ai, astro, db, geocode, logbook, openmeteo, portable, qc, luz_historico, radio, radio_calc, radio_dmr, radiodifusion, radio_actualizacion, radio_cambios, al_volante, rendimiento, inicio, radio_nombres, radio_practica, repetidor_propuestas, repeater_sources, routing, satellites, store
 from .places import BY_SLUG, PLACES, Place
 
 log = logging.getLogger("api")
@@ -253,7 +253,31 @@ async def pregen_loop(http: httpx.AsyncClient):
                 log.warning("pregen %s: %s", p.slug, e)
             await asyncio.sleep(20)
         await verif.verificar(http)
-        await asyncio.sleep(SUMMARY_TTL - 20 * len(PLACES))
+        n_casas = await precalentar_casas(http)
+        await asyncio.sleep(max(60, SUMMARY_TTL - 20 * len(PLACES) - 10 * n_casas))
+
+
+async def precalentar_casas(http: httpx.AsyncClient) -> int:
+    """Previsión de la casa de quien tiene sesión abierta, si caducó: al abrir la app (/api/inicio) ya está hecha. Solo con cuota holgada."""
+    try:
+        casas = await asyncio.to_thread(inicio.casas_activas)
+    except Exception as e:  # noqa: BLE001
+        log.warning("precalentar casas: %s", e)
+        return 0
+    n = 0
+    for la, lo in casas:
+        if not inicio.puede_precalentar(cuota_om.estado()):
+            break
+        hit = _forecasts.get(_key(la, lo))
+        if hit and time.time() - hit[0] < SUMMARY_TTL * 0.8:
+            continue
+        try:
+            await build_forecast(http, la, lo, force=hit is not None)     # sin force devolvería la que está a punto de caducar
+            n += 1
+        except Exception as e:  # noqa: BLE001
+            log.warning("precalentar casa: %s", e)
+        await asyncio.sleep(10)
+    return n
 
 
 async def verif_loop(http: httpx.AsyncClient):
@@ -339,6 +363,7 @@ async def cuota_loop(cada: float = 120):
     while True:
         await asyncio.sleep(cada)
         await asyncio.to_thread(cuota_mod.guardar)
+    await asyncio.to_thread(rendimiento.volcar)
 
 
 async def esquema_loop(espera: float = 2, max_espera: float = 60):
@@ -373,6 +398,7 @@ async def lifespan(app: FastAPI):
         await asyncio.to_thread(radio_actualizacion.aplicar_parches)   # cambios de la Arcom desde que se generaron los datos
         await asyncio.to_thread(radio_nombres.aplicar)     # nombres de emisoras aprobados por la comunidad
     tasks.append(asyncio.create_task(cuota_loop()))
+    tasks.append(asyncio.create_task(rendimiento.bucle()))        # vuelca tiempos por ruta a la base cada 15 min
     app.state.fuentes_alertas = fuentes_alertas(app.state.http)
     for problema in configuracion.avisos():
         log.warning("configuración sospechosa: %s", problema)
@@ -398,6 +424,8 @@ app = FastAPI(title="Meteo Guilda · Radio Guilda", version="0.3", lifespan=life
               openapi_url="/api/openapi.json")
 H = lambda r: r.app.state.http  # noqa: E731
 app.middleware("http")(seguridad.puerta)         # sesión obligatoria tras el proxy y CSRF (ver seguridad.py)
+app.middleware("http")(rendimiento.etag)         # ETag + 304 en GET JSON (la app y el navegador no vuelven a bajar lo mismo)
+app.middleware("http")(rendimiento.medir)        # Server-Timing y tiempos por ruta (/api/rendimiento)
 app.include_router(oauth.router)
 app.include_router(auth.router)
 app.include_router(account.router)
@@ -422,6 +450,8 @@ app.include_router(radio_nombres.router)
 app.include_router(radio_actualizacion.router)
 app.include_router(radio_cambios.router)
 app.include_router(al_volante.router)
+app.include_router(rendimiento.router)
+app.include_router(inicio.router)
 app.include_router(salida_directo.router)
 app.include_router(consumo_luz_mod.router)
 app.include_router(montana_mod.router)
