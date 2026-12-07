@@ -78,7 +78,7 @@ async def get(http: httpx.AsyncClient, url: str, **kw) -> httpx.Response:
     """GET a la API de AEMET (primer paso) por la cola común. 429 → pausa común y Frenado; otros errores, raise_for_status."""
     await turno()
     r = await http.get(url, **kw)
-    if r.status_code == 429:
+    if getattr(r, "status_code", 200) == 429:          # (los dobles de las pruebas no siempre traen status_code)
         limitar(r)
         raise Frenado(_estado["frenado_hasta"])
     r.raise_for_status()
