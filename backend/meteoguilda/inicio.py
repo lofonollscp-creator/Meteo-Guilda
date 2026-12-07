@@ -38,6 +38,7 @@ class InicioReq(BaseModel):
     detalle: bool = True                    # astro, avisos, mar y precisión de casa
     actividades: list[str] = Field(default_factory=lambda: list(ACTIVIDADES), max_length=8)
     ia: bool = True                         # lectura de IA ya generada (nunca gasta tokens)
+    aire: bool = True                       # /api/air de casa y de cada lugar con lat+lon
     refrescar: bool = False                 # refresh=1 en la previsión de casa
 
 
@@ -100,6 +101,8 @@ async def componer(app, request: Request, req: InicioReq) -> dict:
             if req.ia:
                 tareas["casa.ia"] = get("/api/forecast/ai", {k: v for k, v in _q(req.casa).items() if k != "name"} | {"solo_cache": "1"})
             co = _coords(req.casa)
+            if co and req.aire:
+                tareas["casa.aire"] = get("/api/air", co)
             if co:
                 if req.detalle:
                     for k, path in DETALLE.items():
@@ -111,6 +114,8 @@ async def componer(app, request: Request, req: InicioReq) -> dict:
             tareas[f"lugar.{p.id}.prevision"] = get("/api/forecast", _q(p))
             if req.ia:
                 tareas[f"lugar.{p.id}.ia"] = get("/api/forecast/ai", {k: v for k, v in _q(p).items() if k != "name"} | {"solo_cache": "1"})
+            if req.aire and _coords(p):
+                tareas[f"lugar.{p.id}.aire"] = get("/api/air", _coords(p))
         claves = list(tareas)
         res = await asyncio.gather(*tareas.values(), return_exceptions=True)
 

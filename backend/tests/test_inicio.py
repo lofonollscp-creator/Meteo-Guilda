@@ -44,6 +44,10 @@ def _app():
     async def precision(lat: float, lon: float):
         return {"ok": True}
 
+    @app.get("/api/air")
+    async def aire(lat: float, lon: float):
+        return {"actual": {"aqi": 20}}
+
     @app.get("/api/activity")
     async def act(activity: str, lat: float, lon: float):
         return {"actividad": activity, "ventanas": [{"puntuacion": 80}]}
@@ -63,7 +67,8 @@ def test_inicio_reparte_secciones_y_aisla_fallos():
     assert set(r["casa"]["actividades"]) == {"dron", "playa"}
     assert r["lugares"]["pl.1"]["prevision"]["donde"] == "garos" and r["lugares"]["x"]["prevision"]["refresh"] is False
     assert "casa.avisos" in r["errores"] and "503" in r["errores"]["casa.avisos"]
-    assert r["consultas"] == 2 + 2 + 4 + 2 + 4 and vistas == ["mg_session=abc"]
+    assert r["casa"]["aire"]["actual"]["aqi"] == 20 and r["lugares"]["x"]["aire"]["actual"]["aqi"] == 20 and "aire" not in r["lugares"]["pl.1"]
+    assert r["consultas"] == 2 + 2 + 1 + 4 + 2 + 2 + 3 and vistas == ["mg_session=abc"]
 
 
 def test_inicio_minimo():
