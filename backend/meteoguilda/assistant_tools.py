@@ -113,6 +113,10 @@ CATALOGO: dict[str, tuple[str, str]] = {
     "estado_servicio": ("ESTADO DEL SERVICIO: si las previsiones salen de datos guardados (límite de Open-Meteo), coberturas de radio "
                         "pendientes, repetidores, APRS y si AEMET limita las consultas (sus avisos salen entonces de lo guardado; di de cuándo). "
                         "Úsala si algo parece viejo o falla.", ""),
+    "parte_del_dia": ("PARTE DEL DÍA de un lugar («¿qué me espera hoy en X?», «mi resumen de la mañana»): mínima y máxima, lluvia, racha, "
+                      "aviso, la mejor actividad de hoy y, si lo pide, la luz más barata. Para recibirlo cada mañana: crear_alerta tipo parte.", "lugar, luz (sí|no)"),
+    "paquete_zona": ("PAQUETE SIN CONEXIÓN («voy a X y no habrá cobertura»): qué lleva el paquete de esa zona (previsión, avisos, repetidores "
+                     "cercanos con frecuencia y tono, FM y DAB+). Dile que en la app se guarda en Planificar › Sin conexión.", "lugar, radio_km (opcional)"),
     "panorama_hoy": ("PANORAMA DE HOY de un lugar en una consulta («¿cómo pinta hoy en X?», «resúmeme el día»): resumen de la previsión, "
                      "avisos oficiales, salida y puesta de sol, mar si es costa y la mejor ventana de cada actividad.", "lugar"),
     "rendimiento": ("RENDIMIENTO del servicio y de la app («¿va lenta la app?», «¿qué tarda más?»): rutas más lentas, tiempo hasta ver datos "
@@ -163,6 +167,7 @@ CATALOGO: dict[str, tuple[str, str]] = {
                      "(modo mejora|tormenta, kp para tormenta, o modo banda con banda 160m…10m y lugar: avisa cuando esa banda se abre allí) o buen mar "
                      "(tipo mar con lugar costero y actividad baño|kayak|paddle|vela|surf|pesca: avisa cuando se abre una franja buena de día en 24 h) "
                      "o esporádica E (tipo es con lugar = su QTH y banda 6m|4m|2m: avisa cuando PSKReporter ve una nube de Es en el salto desde allí) "
+                     "o parte del día (tipo parte con lugar, hora 0-23 (7), actividades sí|no, luz sí|no: cada mañana el resumen del día) "
                      "o energía (tipo energia con lugar, kwp, consumo_kwh, duracion_h: cada noche, la mejor franja de luz y sol de mañana) "
                      "o montaña (tipo montana con lugar = cumbre, altitud, variable nieve|cota|viento|aludes y umbral en cm, m, km/h o nivel 1-5) "
                      "o precio de la luz (tipo luz, sin lugar: modo barata = cuando empieza la franja más barata del día, umbral = cuando baja "
@@ -1019,6 +1024,19 @@ async def ejecutar(env: Entorno, nombre: str, a: dict) -> dict:
                 txt = {"barata": f"Empieza la luz más barata ({prm.get('duracion_h', 2)} h)",
                        "umbral": f"Luz a ≤ {prm.get('umbral', 0.1):.3f} €/kWh".replace(".", ","), "manana": "Precios de la luz de mañana"}[modo]
                 al = {"tipo": "luz", "nombre": txt[:80], "params": prm}
+            elif tipo == "parte":
+                p = await resolver(env, a.get("lugar")) if a.get("lugar") else (env.casa or env.viendo)
+                if not p:
+                    raise ErrorHerramienta("Indica el lugar del parte")
+                out["lugar"] = p["name"]
+                try:
+                    hora = min(max(int(float(a.get("hora") or 7)), 0), 23)
+                except (TypeError, ValueError):
+                    hora = 7
+                si = lambda v, d: d if v in (None, "") else str(v).strip().lower() in ("sí", "si", "true", "1", "yes")  # noqa: E731
+                prm = {"lat": round(p["lat"], 4), "lon": round(p["lon"], 4), "nombre": p["name"][:80], "hora": hora,
+                       "actividades": si(a.get("actividades"), True), "luz": si(a.get("luz"), False)}
+                al = {"tipo": "parte", "nombre": f"Parte del día en {p['name']}"[:80], "params": prm}
             elif tipo == "energia":
                 p = await resolver(env, a.get("lugar")) if a.get("lugar") else (env.casa or env.viendo)
                 if not p:
@@ -1203,6 +1221,17 @@ async def ejecutar(env: Entorno, nombre: str, a: dict) -> dict:
                 prm["banda"] = str(a["banda"])[:6]
             r = await _api(env, "GET", "/api/radio/cobertura/punto", params=prm)
             r = {**r, "cubren": (r.get("cubren") or [])[:12]}
+        elif nombre == "parte_del_dia":
+            luz = str(a.get("luz") or "").strip().lower() in ("sí", "si", "true", "1", "yes")
+            r = await _api(env, "GET", "/api/parte-del-dia", params={**c, "luz": luz})
+        elif nombre == "paquete_zona":
+            try:
+                km = min(max(float(a.get("radio_km") or 30), 5), 80)
+            except (TypeError, ValueError):
+                km = 30
+            r = await _api(env, "POST", "/api/paquete-zona", json={**c, "radio_km": km})
+            r = {"resumen": r.get("resumen"), "repetidores": (r.get("repetidores") or [])[:8], "fm": ((r.get("fm") or {}).get("frecuencias") or [])[:10],
+                 "dab": (r.get("dab") or {}).get("bloques"), "errores": r.get("errores")}
         elif nombre == "panorama_hoy":
             r = await _api(env, "POST", "/api/inicio", json={"casa": {"id": "casa", **c}, "ajustes": False, "ia": False})
             casa = r.get("casa") or {}
@@ -1337,7 +1366,7 @@ def respuesta_para_modelo(llamadas: list[dict], res: list[dict], ultima: bool) -
 
 ETIQUETAS = {"buscar_lugar": "Búsqueda de lugar", "prevision": "Previsión de modelos", "avisos": "Avisos oficiales", "prediccion_oficial": "Predicción oficial", "aire": "Calidad del aire",
              "mar": "Estado del mar", "comparar": "Comparación", "actividad": "Ventanas de actividad", "ruta": "Ruta con meteo",
-             "observaciones": "Estaciones cercanas", "propagacion": "Propagación VHF", "condiciones_hf": "Condiciones HF", "repetidores": "Repetidores", "cobertura_radio": "Cobertura de repetidores", "radio_fm": "Radio FM", "estado_servicio": "Estado del servicio", "salida_directo": "Salida en directo", "al_volante": "Al volante", "rendimiento": "Rendimiento", "panorama_hoy": "Panorama de hoy", "memorias_radio": "Memorias de radio", "radio_ruta": "Radio por el camino", "favoritos_radio": "Favoritos de radio", "buscar_radio": "Buscar radio", "sintonizar_ruta": "Sintoniza por el camino", "proponer_repetidor": "Proponer repetidor", "memorias_fm": "Radios FM para la emisora", "mis_propuestas": "Mis propuestas", "nombrar_emisora": "Nombrar emisora", "datos_radio": "Datos de radio", "cambios_favoritos": "Cambios en tus radios", "revisar_propuestas": "Revisar propuestas", "radio_dab": "Radio DAB+", "repetidor_bm": "BrandMeister", "enlace_radio": "Perfil de enlace", "calculadora_radio": "Calculadora de radio",
+             "observaciones": "Estaciones cercanas", "propagacion": "Propagación VHF", "condiciones_hf": "Condiciones HF", "repetidores": "Repetidores", "cobertura_radio": "Cobertura de repetidores", "radio_fm": "Radio FM", "estado_servicio": "Estado del servicio", "salida_directo": "Salida en directo", "al_volante": "Al volante", "rendimiento": "Rendimiento", "panorama_hoy": "Panorama de hoy", "parte_del_dia": "Parte del día", "paquete_zona": "Paquete sin conexión", "memorias_radio": "Memorias de radio", "radio_ruta": "Radio por el camino", "favoritos_radio": "Favoritos de radio", "buscar_radio": "Buscar radio", "sintonizar_ruta": "Sintoniza por el camino", "proponer_repetidor": "Proponer repetidor", "memorias_fm": "Radios FM para la emisora", "mis_propuestas": "Mis propuestas", "nombrar_emisora": "Nombrar emisora", "datos_radio": "Datos de radio", "cambios_favoritos": "Cambios en tus radios", "revisar_propuestas": "Revisar propuestas", "radio_dab": "Radio DAB+", "repetidor_bm": "BrandMeister", "enlace_radio": "Perfil de enlace", "calculadora_radio": "Calculadora de radio",
              "satelites": "Pasos de satélite", "astro": "Sol y luna", "portatil": "Operación portátil", "ventanas_radio": "Ventanas de radio",
              "locator": "Locator", "anotar_qso": "Anotar contacto", "probabilidades": "Probabilidades (conjuntos)",
              "proximas_horas": "Próximas 3 horas", "acierto_modelos": "Acierto de los modelos", "cluster_dx": "Clúster DX", "aprs_cerca": "APRS cercano",

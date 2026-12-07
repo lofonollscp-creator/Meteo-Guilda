@@ -212,6 +212,13 @@ def calcular_variables(filas: list[dict], ahora: datetime | None = None) -> dict
             "fallo_lluvia_pct": {m: round(100 * t) for m, t in tasa_l.items()}}
 
 
+def _floats(fila: dict | None) -> dict | None:
+    """avg() de Postgres sobre enteros o NUMERIC llega como Decimal, que no se suma con float: todo a float."""
+    if not fila:
+        return fila
+    return {k: (float(v) if v is not None and not isinstance(v, (int, float, str, bool)) else v) for k, v in fila.items()}
+
+
 def control_variables(lugar: str) -> dict:
     """Guilda frente a la media simple en viento (error medio, m/s) y lluvia (aciertos llueve/no llueve) en CONTROL_DIAS.
     {"viento": {guilda, media, n, pausado} | None, "lluvia": {...} | None}."""
@@ -223,6 +230,7 @@ def control_variables(lugar: str) -> dict:
             "avg(((g.pred_lluvia >= 0.2) = (g.obs_lluvia >= 0.2))::int) AS gl, avg(((m.pred_lluvia >= 0.2) = (m.obs_lluvia >= 0.2))::int) AS ml "
             "FROM verif_pred g JOIN verif_pred m ON m.lugar = g.lugar AND m.lead_h = g.lead_h AND m.valida = g.valida AND m.modelo = 'media' "
             "WHERE g.lugar = %s AND g.modelo = 'guilda' AND g.valida > now() - make_interval(days => %s)", [lugar, CONTROL_DIAS]).fetchone()
+    f = _floats(f)
     out: dict = {"viento": None, "lluvia": None}
     if f and (f["nv"] or 0) >= CONTROL_MIN_N and f["gv"] is not None:
         out["viento"] = {"guilda": round(f["gv"], 2), "media": round(f["mv"], 2), "n": f["nv"], "pausado": f["gv"] > f["mv"] + CONTROL_VAR["viento"]}

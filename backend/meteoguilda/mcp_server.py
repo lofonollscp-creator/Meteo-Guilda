@@ -830,6 +830,22 @@ async def driving_brief(lat: float, lon: float, radio: str | None = None) -> dic
 
 
 @mcp.tool()
+async def daily_report(lat: float, lon: float, name: str | None = None, activities: bool = True, electricity: bool = False) -> dict:
+    """PARTE DEL DÍA de un lugar (lo mismo que llega cada mañana con la alerta «parte»): mínima y máxima, lluvia y su probabilidad, racha,
+    aviso oficial, la mejor actividad de hoy y, con electricity=true, las 2 h de luz más baratas. Para recibirlo cada mañana, crea una alerta
+    tipo «parte» con create_alert."""
+    return await _call("GET", "/api/parte-del-dia", params={"lat": lat, "lon": lon, "nombre": name, "actividades": activities, "luz": electricity})
+
+
+@mcp.tool()
+async def offline_pack(lat: float, lon: float, name: str | None = None, radius_km: float = 30, altitude: float | None = None) -> dict:
+    """PAQUETE SIN CONEXIÓN de una zona (para ir a un sitio sin cobertura): previsión, avisos, sol, mar, parte de montaña (con altitude),
+    repetidores en radius_km (frecuencia, desplazamiento, tono), emisoras FM y DAB+ que llegan. `resumen` lo describe en una frase."""
+    body = {"lat": lat, "lon": lon, "nombre": name, "radio_km": radius_km, "altitud": altitude}
+    return await _call("POST", "/api/paquete-zona", json={k: v for k, v in body.items() if v is not None})
+
+
+@mcp.tool()
 async def today_overview(lat: float, lon: float, name: str | None = None, places: list[dict] | None = None, activities: bool = True) -> dict:
     """PANORAMA DE HOY en una sola consulta (lo que usa la pantalla Hoy de la app): previsión, lectura de IA ya generada, astro, avisos,
     mar, precisión y ventanas de actividades del punto, y previsión de otros lugares (`places`: [{id, lat, lon, name}] o [{id, place}],
