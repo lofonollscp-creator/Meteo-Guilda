@@ -3,7 +3,7 @@
 - Municipio: el más cercano al punto (≤ MAX_KM) del maestro de municipios de AEMET (8 000, se descarga una vez al mes).
 - Previsión diaria del municipio (7 días): mínima y máxima, probabilidad de precipitación por día y por tramos de 6 h, estado del cielo,
   viento, racha máxima y cota de nieve. Caché de 3 h por municipio.
-- AEMET limita las consultas por minuto y la misma clave sirve observaciones, avisos y aludes: si responde 429, se espera ESPERA_429_S
+- AEMET limita las consultas por minuto y la misma clave sirve observaciones, avisos y aludes: si responde 429 se respeta la pausa común de aemet_limite
   antes de volver a pedir nada. Nunca lanza: sin clave, fuera de España o con AEMET caída, None.
 - No entra en la media de los modelos: se enseña al lado («AEMET dice…») y la IA la ve para decir si coinciden."""
 from __future__ import annotations
@@ -16,17 +16,15 @@ import time
 
 import httpx
 
-from . import sources
+from . import aemet_limite, sources
 
 log = logging.getLogger("meteoguilda.aemet_prevision")
 BASE = "https://opendata.aemet.es/opendata/api"
 MAX_KM = 15
 TTL_PREV = 3 * 3600
 TTL_MUNI = 30 * 86400
-ESPERA_429_S = 300
 _muni: tuple[float, list[dict]] = (0.0, [])
 _prev: dict[str, tuple[float, dict | None]] = {}
-_estado = {"frenado_hasta": 0.0}
 _sem = asyncio.Semaphore(1)
 _lock_muni = asyncio.Lock()
 
@@ -44,15 +42,11 @@ def _json(content: bytes):
 
 
 async def _dos_pasos(http: httpx.AsyncClient, ruta: str):
-    if time.time() < _estado["frenado_hasta"]:
-        return None
     async with _sem:
-        r = await http.get(f"{BASE}{ruta}", headers={"api_key": _clave() or "", "Accept": "application/json"}, timeout=15)
-        if r.status_code == 429:
-            _estado["frenado_hasta"] = time.time() + ESPERA_429_S
-            log.info("AEMET 429: pausa de %s s", ESPERA_429_S)
+        try:
+            r = await aemet_limite.get(http, f"{BASE}{ruta}", headers={"api_key": _clave() or "", "Accept": "application/json"}, timeout=15)
+        except aemet_limite.Frenado:
             return None
-        r.raise_for_status()
         meta = _json(r.content)
         if not isinstance(meta, dict) or meta.get("estado") != 200 or not meta.get("datos"):
             return None

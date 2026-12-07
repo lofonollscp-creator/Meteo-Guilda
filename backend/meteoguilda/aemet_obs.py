@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 
 import httpx
 
-from . import sources
+from . import aemet_limite, sources
 
 log = logging.getLogger("meteoguilda.aemet_obs")
 BASE = "https://opendata.aemet.es/opendata/api"
@@ -40,8 +40,7 @@ def dms(s: str) -> float:
 
 async def _dos_pasos(http: httpx.AsyncClient, ruta: str) -> list | None:
     async with _sem:
-        r = await http.get(f"{BASE}{ruta}", headers={"api_key": _clave() or "", "Accept": "application/json"}, timeout=12)
-        r.raise_for_status()
+        r = await aemet_limite.get(http, f"{BASE}{ruta}", headers={"api_key": _clave() or "", "Accept": "application/json"}, timeout=12)
         meta = r.json()
         if meta.get("estado") != 200 or not meta.get("datos"):
             return None
@@ -70,6 +69,8 @@ async def inventario(http: httpx.AsyncClient) -> list[dict]:
                 continue
         if est:
             _inv = (time.time(), est)
+    except aemet_limite.Frenado:
+        pass
     except Exception as e:  # noqa: BLE001
         log.warning("AEMET inventario: %s %s", type(e).__name__, e)
     return _inv[1]
@@ -81,6 +82,8 @@ async def _observaciones(http: httpx.AsyncClient, idema: str) -> list[dict]:
         return hit[1]
     try:
         filas = await _dos_pasos(http, f"/observacion/convencional/datos/estacion/{idema}") or []
+    except aemet_limite.Frenado:
+        return hit[1] if hit else []
     except Exception as e:  # noqa: BLE001
         log.warning("AEMET %s: %s %s", idema, type(e).__name__, e)
         return hit[1] if hit else []

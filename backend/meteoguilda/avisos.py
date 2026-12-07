@@ -17,6 +17,8 @@ from datetime import datetime, timezone
 
 import httpx
 
+from . import aemet_limite
+
 log = logging.getLogger("avisos")
 AEMET = "https://opendata.aemet.es/opendata/api/avisos_cap/ultimoelaborado/area/esp"
 NS = {"c": "urn:oasis:names:tc:emergency:cap:1.2"}
@@ -83,8 +85,7 @@ def vigente(a: dict, ahora: datetime) -> bool:
 
 
 async def _bajar(client: httpx.AsyncClient, key: str) -> list[dict]:
-    r = await client.get(AEMET, headers={"api_key": key}, timeout=25)
-    r.raise_for_status()
+    r = await aemet_limite.get(client, AEMET, headers={"api_key": key}, timeout=25)
     url = r.json().get("datos")
     if not url:
         return []
@@ -126,6 +127,9 @@ async def todos(client: httpx.AsyncClient) -> list[dict] | None:
             return _cache[1] if _cache[0] else None
         try:
             lista = await _bajar(client, key)
+        except aemet_limite.Frenado as e:               # pausa común de AEMET (429 aquí o en otro módulo): se sirve lo guardado sin avisar en el log
+            _hasta = e.hasta
+            return _cache[1] if _cache[0] else None
         except (httpx.HTTPError, ValueError, ET.ParseError) as e:
             _fallos += 1
             espera = min(3600, REINTENTO_S * 2 ** (_fallos - 1))

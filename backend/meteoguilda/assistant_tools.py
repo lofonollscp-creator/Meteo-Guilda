@@ -101,6 +101,8 @@ CATALOGO: dict[str, tuple[str, str]] = {
                     "radios favoritas o las que se oyen en un lugar; en la app se descargan en CSV de CHIRP.", "lugar, emisoras (separadas por comas) o favoritas=sí"),
     "nombrar_emisora": ("PROPONER QUÉ RADIO ES una FM sin nombre en los datos oficiales («el 87.7 en Sabadell es RAC1»): se publica al "
                         "revisarla y entonces se encuentra al buscar la radio.", "frecuencia (MHz), nombre, lugar (opcional), comentario"),
+    "cambios_favoritos": ("CAMBIOS EN TUS RADIOS FAVORITAS («¿ha cambiado algo de mis radios?»): emisores nuevos o dados de baja y nombres "
+                          "de emisora aprobados que afectan a tus favoritos, de los últimos días.", "dias (opcional, 90 por defecto)"),
     "datos_radio": ("DE CUÁNDO SON LOS DATOS DE RADIO FM/DAB+: última comprobación de la Arcom (Francia, cada mes) y del MTDFP "
                     "(España), emisores nuevos y bajas aplicados y próxima comprobación.", ""),
     "mis_propuestas": ("Tus PROPUESTAS DE REPETIDORES y de NOMBRES DE EMISORAS y en qué estado están (pendiente, aprobada, rechazada) y la "
@@ -109,7 +111,8 @@ CATALOGO: dict[str, tuple[str, str]] = {
                            "las pendientes; con id (número para repetidores, «n» + número para nombres de emisora) y aprobar=sí|no, la "
                            "resuelve (la publica y avisa a quien la hizo).", "id, aprobar (sí|no), nota"),
     "estado_servicio": ("ESTADO DEL SERVICIO: si las previsiones salen de datos guardados (límite de Open-Meteo), coberturas de radio "
-                        "pendientes, repetidores y APRS. Úsala si algo parece viejo o falla.", ""),
+                        "pendientes, repetidores, APRS y si AEMET limita las consultas (sus avisos salen entonces de lo guardado; di de cuándo). "
+                        "Úsala si algo parece viejo o falla.", ""),
     "salida_directo": ("SALIDA EN DIRECTO («estoy fuera, ¿cómo va?»): lluvia de la próxima hora, rachas ahora, minutos de luz que quedan, "
                        "avisos oficiales y si llegarás con luz.", "lugar, hasta (hora de llegada HH:MM)"),
     "radio_fm": ("EMISORAS DE RADIO FM que se oyen en un lugar (España y Francia) según la cobertura de cada centro emisor, centros cercanos y "
@@ -861,6 +864,12 @@ async def ejecutar(env: Entorno, nombre: str, a: dict) -> dict:
             r = await _api(env, "POST", ruta, cuenta=True,
                            json={"aprobar": si in ("sí", "si", "true", "1"), "nota": str(a.get("nota") or "")[:300] or None})
             return {**out, "ok": True, "resultado": r}
+        if nombre == "cambios_favoritos":
+            if not env.sub:
+                raise ErrorHerramienta("Para ver los cambios en tus favoritos hay que iniciar sesión")
+            dias = int(_num_es(a.get("dias")) or 90) if a.get("dias") else 90
+            return {**out, "ok": True, "resultado": await _api(env, "GET", "/api/radio/favoritos/cambios", cuenta=True,
+                                                                params={"dias": max(1, min(400, dias))})}
         if nombre == "datos_radio":
             r = await _api(env, "GET", "/api/radiodifusion/actualizacion")
             return {**out, "ok": True, "resultado": {k: v for k, v in r.items() if k != "fuentes_datos"}}
@@ -1301,7 +1310,7 @@ def respuesta_para_modelo(llamadas: list[dict], res: list[dict], ultima: bool) -
 
 ETIQUETAS = {"buscar_lugar": "Búsqueda de lugar", "prevision": "Previsión de modelos", "avisos": "Avisos oficiales", "prediccion_oficial": "Predicción oficial", "aire": "Calidad del aire",
              "mar": "Estado del mar", "comparar": "Comparación", "actividad": "Ventanas de actividad", "ruta": "Ruta con meteo",
-             "observaciones": "Estaciones cercanas", "propagacion": "Propagación VHF", "condiciones_hf": "Condiciones HF", "repetidores": "Repetidores", "cobertura_radio": "Cobertura de repetidores", "radio_fm": "Radio FM", "estado_servicio": "Estado del servicio", "salida_directo": "Salida en directo", "memorias_radio": "Memorias de radio", "radio_ruta": "Radio por el camino", "favoritos_radio": "Favoritos de radio", "buscar_radio": "Buscar radio", "sintonizar_ruta": "Sintoniza por el camino", "proponer_repetidor": "Proponer repetidor", "memorias_fm": "Radios FM para la emisora", "mis_propuestas": "Mis propuestas", "nombrar_emisora": "Nombrar emisora", "datos_radio": "Datos de radio", "revisar_propuestas": "Revisar propuestas", "radio_dab": "Radio DAB+", "repetidor_bm": "BrandMeister", "enlace_radio": "Perfil de enlace", "calculadora_radio": "Calculadora de radio",
+             "observaciones": "Estaciones cercanas", "propagacion": "Propagación VHF", "condiciones_hf": "Condiciones HF", "repetidores": "Repetidores", "cobertura_radio": "Cobertura de repetidores", "radio_fm": "Radio FM", "estado_servicio": "Estado del servicio", "salida_directo": "Salida en directo", "memorias_radio": "Memorias de radio", "radio_ruta": "Radio por el camino", "favoritos_radio": "Favoritos de radio", "buscar_radio": "Buscar radio", "sintonizar_ruta": "Sintoniza por el camino", "proponer_repetidor": "Proponer repetidor", "memorias_fm": "Radios FM para la emisora", "mis_propuestas": "Mis propuestas", "nombrar_emisora": "Nombrar emisora", "datos_radio": "Datos de radio", "cambios_favoritos": "Cambios en tus radios", "revisar_propuestas": "Revisar propuestas", "radio_dab": "Radio DAB+", "repetidor_bm": "BrandMeister", "enlace_radio": "Perfil de enlace", "calculadora_radio": "Calculadora de radio",
              "satelites": "Pasos de satélite", "astro": "Sol y luna", "portatil": "Operación portátil", "ventanas_radio": "Ventanas de radio",
              "locator": "Locator", "anotar_qso": "Anotar contacto", "probabilidades": "Probabilidades (conjuntos)",
              "proximas_horas": "Próximas 3 horas", "acierto_modelos": "Acierto de los modelos", "cluster_dx": "Clúster DX", "aprs_cerca": "APRS cercano",

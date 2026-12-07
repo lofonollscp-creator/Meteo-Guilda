@@ -317,6 +317,8 @@ async def comprobar_arcom(http: httpx.AsyncClient, pausa: float = PAUSA_S) -> di
             aplicar_alta(e, rds)
         if quitados or nuevos:
             _refrescar()
+            from . import radio_cambios
+            radio_cambios.avisar([radio_cambios.de_parche("baja", e) for e in quitados] + [radio_cambios.de_parche("alta", e) for e in nuevos])
         res = {"ok": True, "radios": len(radios), "filas": len(ahora), "altas": len(nuevos), "bajas": len(quitados),
                "ejemplos": [f"+ {e['radio']} {e.get('mhz') or e.get('bloque')} ({bonito(e.get('sitio'))})" for e in nuevos[:5]]
                + [f"− {e['radio']} {e.get('mhz') or e.get('bloque')} ({bonito(e.get('sitio'))})" for e in quitados[:5]]}
