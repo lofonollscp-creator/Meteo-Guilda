@@ -228,3 +228,11 @@ def test_autocomprobacion_pausa_la_correccion(pg):
     est = postproceso.estado(P.slug)
     assert est is not None and est["control"]["pausado"] is False and postproceso.resumen_pausa(P.slug) is None
     _limpia()
+
+
+def test_control_variables_convierte_decimal():
+    from decimal import Decimal
+    from meteoguilda import postproceso
+    f = postproceso._floats({"nv": 30, "gv": Decimal("1.2"), "mv": Decimal("1.5"), "nl": 30, "gl": Decimal("0.8"), "ml": None})
+    assert f["gv"] + 0.3 == 1.5 and isinstance(f["gl"], float) and f["ml"] is None and f["nv"] == 30
+    assert postproceso._floats(None) is None

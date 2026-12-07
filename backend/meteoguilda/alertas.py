@@ -106,6 +106,8 @@ class RutaP(BaseModel):
 
 class ParteP(_Lugar):
     hora: int = Field(7, ge=0, le=23)                 # hora local (zona de las preferencias) a partir de la que se manda
+    actividades: bool = True                          # la mejor ventana de hoy entre las actividades (sin consultas de más)
+    luz: bool = False                                 # el tramo de 2 h más barato de la luz hoy (PVPC)
 
 
 class ActividadP(BaseModel):
@@ -551,6 +553,37 @@ async def evaluar(a: dict, memo: _Memo, p: dict, ahora: datetime, sub: str | Non
     return []
 
 
+def mejor_actividad_hoy(resumen: dict, hoy: str) -> str | None:
+    """La actividad con la ventana mejor puntuada que empieza hoy: «mejor para ciclismo de 10:00 a 13:00 (86/100)»."""
+    from . import activities
+    mejor = None
+    for a in activities.ACTIVITIES:
+        try:
+            v = (activities.plan(resumen, a, 65, 3).get("ventanas") or [])
+        except Exception:  # noqa: BLE001
+            continue
+        for w in v:
+            if w["desde"][:10] == hoy and (mejor is None or w["puntuacion"] > mejor[1]["puntuacion"]):
+                mejor = (activities.ACTIVITIES[a]["label"], w)
+    if not mejor:
+        return None
+    n, w = mejor
+    return f"mejor para {n.lower()} de {w['desde'][11:16]} a {w['hasta'][11:16]} ({w['puntuacion']}/100)"
+
+
+def luz_barata_hoy(lista: list[dict] | None, ahora: datetime, duracion_h: int = 2) -> str | None:
+    """Las `duracion_h` horas seguidas más baratas que quedan hoy: «luz más barata de 14:00 a 16:00 (0,08 €/kWh)»."""
+    from . import energia
+    if not lista:
+        return None
+    px = energia.proximas(lista, ahora)
+    hoy = [h for h in px["horas"] if h["hora"][:10] == (px["horas"][0]["hora"][:10] if px["horas"] else "")]
+    b = energia.bloque_mas_barato(hoy, duracion_h, 24)
+    if not b:
+        return None
+    return f"luz más barata de {b['desde'][11:16]} a {b['hasta'][11:16]} ({b['eur_kwh']:.2f} €/kWh)".replace(".", ",")
+
+
 async def parte(memo: _Memo, q: dict, p: dict, ahora: datetime, clave: str) -> dict:
     """«Parte del día»: las próximas 24 h del lugar en una notificación (por reglas, sin IA): mínima y máxima, lluvia con su probabilidad
     (conjuntos), racha máxima, el aviso oficial más alto y el estado de la HF. Lo que no esté disponible se omite."""
@@ -581,6 +614,20 @@ async def parte(memo: _Memo, q: dict, p: dict, ahora: datetime, clave: str) -> d
             trozos.append(f"aviso {COLOR.get(av['nivel'], 'amarillo')} de {av['evento'].lower()}")
     except RuntimeError:
         pass
+    if q.get("actividades", True):
+        try:
+            m = mejor_actividad_hoy(await memo.get("resumen", q["lat"], q["lon"]), ahora.astimezone(_zona(p)).strftime("%Y-%m-%d"))
+            if m:
+                trozos.append(m)
+        except RuntimeError:
+            pass
+    if q.get("luz") and memo.f.precios is not None:
+        try:
+            m = luz_barata_hoy(await memo.get("precios"), ahora)
+            if m:
+                trozos.append(m)
+        except RuntimeError:
+            pass
     try:
         s = await memo.get("solar")
         if s.get("kp") is not None:
@@ -657,7 +704,7 @@ def catalogo() -> dict:
                            "meteo": "lat, lon, nombre?, variable (viento | racha | lluvia | oleaje | helada | calor | nieve | aviso), umbral (helada: salta si la mínima "
                                     "baja hasta él, °C; calor °C; nieve cm en 24 h; aviso: nivel 1-3)",
                            "ruta": "ruta_id (de /api/rutas), variable, umbral",
-                           "parte": "lat, lon, nombre?, hora (0-23, hora local a partir de la que se manda; una vez al día)",
+                           "parte": "lat, lon, nombre?, hora (0-23, hora local a partir de la que se manda; una vez al día), actividades (sí: la mejor ventana de hoy), luz (sí: las 2 h más baratas de hoy)",
                            "mar": "lat, lon, nombre?, actividad (baño | kayak | paddle | vela | surf | pesca), orientacion_mar? (grados hacia el mar): "
                                   "avisa una vez por franja buena de día que empiece en las próximas 24 h",
                            "montana": "lat, lon, nombre?, altitud? (de la cumbre), variable (nieve: cm en 24 h | cota: m, avisa si la cota de nieve baja "

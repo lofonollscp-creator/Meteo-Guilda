@@ -44,7 +44,7 @@ from . import cuota as cuota_mod
 from .cuota import cuota as cuota_om, hook_antes as _cuota_antes, hook_despues as _cuota_despues
 from . import seguridad
 from . import errores_en, textos_en
-from . import assistant_tools, account, activities, airq, auth, oauth, sources, ai, astro, db, geocode, logbook, openmeteo, portable, qc, luz_historico, radio, radio_calc, radio_dmr, radiodifusion, radio_actualizacion, radio_cambios, al_volante, rendimiento, inicio, radio_nombres, radio_practica, repetidor_propuestas, repeater_sources, routing, satellites, store
+from . import assistant_tools, account, activities, airq, auth, oauth, sources, ai, astro, db, geocode, logbook, openmeteo, portable, qc, luz_historico, radio, radio_calc, radio_dmr, radiodifusion, radio_actualizacion, radio_cambios, al_volante, rendimiento, inicio, paquete, radio_nombres, radio_practica, repetidor_propuestas, repeater_sources, routing, satellites, store
 from .places import BY_SLUG, PLACES, Place
 
 log = logging.getLogger("api")
@@ -452,6 +452,7 @@ app.include_router(radio_cambios.router)
 app.include_router(al_volante.router)
 app.include_router(rendimiento.router)
 app.include_router(inicio.router)
+app.include_router(paquete.router)
 app.include_router(salida_directo.router)
 app.include_router(consumo_luz_mod.router)
 app.include_router(montana_mod.router)
@@ -616,6 +617,18 @@ async def ensemble_ep(request: Request, place: str | None = None, lat: float | N
         return _en(request, {"disponible": False, "motivo": "Los conjuntos no están disponibles ahora (cuota de Open-Meteo o fuente caída); "
                                                             "la previsión normal sigue funcionando."})
     return _en(request, {"disponible": True, **out})
+
+
+@app.get("/api/parte-del-dia")
+async def parte_del_dia(request: Request, lat: float = Query(ge=-90, le=90), lon: float = Query(ge=-180, le=180),
+                        nombre: str | None = Query(None, max_length=80), actividades: bool = True, luz: bool = False):
+    """El «Parte del día» de un lugar ahora mismo (lo que manda la alerta tipo parte cada mañana): mínima y máxima, lluvia y su probabilidad,
+    racha, aviso más alto, mejor actividad de hoy, luz más barata (con luz=1) y HF. Por reglas, sin IA."""
+    limit(request, "point")
+    memo = alertas._Memo(request.app.state.fuentes_alertas)
+    q = {"lat": lat, "lon": lon, "nombre": nombre, "actividades": actividades, "luz": luz}
+    d = await alertas.parte(memo, q, {}, datetime.now(timezone.utc), "consulta")
+    return {"titulo": d["titulo"], "cuerpo": d["cuerpo"], "lugar": {"lat": lat, "lon": lon, "nombre": nombre}}
 
 
 @app.get("/api/avisos")

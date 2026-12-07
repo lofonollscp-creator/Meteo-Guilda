@@ -61,6 +61,29 @@ def puede_precalentar(cuota_estado: dict) -> bool:
     return not cuota_estado.get("frenado") and (cuota_estado.get("porcentaje") or {}).get("dia", 0) < CUOTA_CASAS_PCT
 
 
+def cliente(app, request: Request) -> httpx.AsyncClient:
+    """Cliente para llamar a la propia API en nombre de quien pide (su cookie, su IP para los límites)."""
+    h = {k: v for k, v in {"cookie": request.headers.get("cookie"), "x-forwarded-for": request.headers.get("x-forwarded-for"),
+                           "accept": "application/json", "accept-language": request.headers.get("accept-language"),
+                           "x-admin-token": request.headers.get("x-admin-token"), "x-act-as": request.headers.get("x-act-as")}.items() if v}
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app, client=(request.client.host if request.client else "127.0.0.1", 0)),
+                             base_url="http://interno", timeout=60, headers=h)
+
+
+def lector(c: httpx.AsyncClient):
+    """GET que devuelve el JSON o lanza RuntimeError «código: motivo» (para juntar varias respuestas y apuntar las que fallan)."""
+    async def get(path: str, params: dict | None = None):
+        r = await c.get(path, params={k: v for k, v in (params or {}).items() if v is not None})
+        if r.status_code >= 400:
+            try:
+                det = r.json().get("detail", r.text)
+            except ValueError:
+                det = r.text
+            raise RuntimeError(f"{r.status_code}: {str(det)[:160]}")
+        return r.json()
+    return get
+
+
 def _q(p: Punto) -> dict:
     if p.place:
         return {"place": p.place}
@@ -76,21 +99,9 @@ def _coords(p: Punto) -> dict | None:
 
 async def componer(app, request: Request, req: InicioReq) -> dict:
     t0 = time.perf_counter()
-    h = {k: v for k, v in {"cookie": request.headers.get("cookie"), "x-forwarded-for": request.headers.get("x-forwarded-for"),
-                           "accept": "application/json", "accept-language": request.headers.get("accept-language"),
-                           "x-admin-token": request.headers.get("x-admin-token"), "x-act-as": request.headers.get("x-act-as")}.items() if v}
     tareas: dict[str, Any] = {}
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app, client=(request.client.host if request.client else "127.0.0.1", 0)),
-                                 base_url="http://inicio", timeout=60, headers=h) as c:
-        async def get(path: str, params: dict | None = None):
-            r = await c.get(path, params={k: v for k, v in (params or {}).items() if v is not None})
-            if r.status_code >= 400:
-                try:
-                    det = r.json().get("detail", r.text)
-                except ValueError:
-                    det = r.text
-                raise RuntimeError(f"{r.status_code}: {str(det)[:160]}")
-            return r.json()
+    async with cliente(app, request) as c:
+        get = lector(c)
 
         if req.ajustes:
             tareas["ajustes"] = get("/api/me/settings")
