@@ -125,4 +125,14 @@ def publico() -> dict:
                             "hasta": datetime.fromtimestamp(om["frenado_hasta"], timezone.utc).isoformat(timespec="minutes") if om.get("frenado_hasta") else None,
                             "motivo": om.get("motivo"), "reserva_para_personas_pct": round(100 * (om["margen"] - om.get("reserva_fondo", 0.5)))},
             "coberturas": cob, "repetidores": {"total": rep.get("total"), "sincronizados_hace_h": None if not rep.get("sync") else round(_edad(rep["sync"]) / 3600, 1)},
-            "aprs": {"ultimo_dato_hace_min": None if aprs_s is None else round(aprs_s / 60)}, "aemet": aemet}
+            "aprs": {"ultimo_dato_hace_min": None if aprs_s is None else round(aprs_s / 60)}, "aemet": aemet,
+            "satelites": {"orbitas_hace_h": _orbitas_h()}}
+
+
+def _orbitas_h() -> float | None:
+    """Horas desde la última descarga de órbitas (TLE) en este proceso; None si aún no se han pedido."""
+    try:
+        from . import satellites
+        return satellites.edad_h()
+    except Exception:  # noqa: BLE001
+        return None
