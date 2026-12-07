@@ -44,7 +44,7 @@ from . import cuota as cuota_mod
 from .cuota import cuota as cuota_om, hook_antes as _cuota_antes, hook_despues as _cuota_despues
 from . import seguridad
 from . import errores_en, textos_en
-from . import assistant_tools, account, activities, airq, auth, oauth, sources, ai, astro, db, geocode, logbook, openmeteo, portable, qc, luz_historico, radio, radio_calc, radio_dmr, radiodifusion, radio_actualizacion, radio_nombres, radio_practica, repetidor_propuestas, repeater_sources, routing, satellites, store
+from . import assistant_tools, account, activities, airq, auth, oauth, sources, ai, astro, db, geocode, logbook, openmeteo, portable, qc, luz_historico, radio, radio_calc, radio_dmr, radiodifusion, radio_actualizacion, radio_cambios, radio_nombres, radio_practica, repetidor_propuestas, repeater_sources, routing, satellites, store
 from .places import BY_SLUG, PLACES, Place
 
 log = logging.getLogger("api")
@@ -420,6 +420,7 @@ app.include_router(radio_practica.router)
 app.include_router(repetidor_propuestas.router)
 app.include_router(radio_nombres.router)
 app.include_router(radio_actualizacion.router)
+app.include_router(radio_cambios.router)
 app.include_router(salida_directo.router)
 app.include_router(consumo_luz_mod.router)
 app.include_router(montana_mod.router)

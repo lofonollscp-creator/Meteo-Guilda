@@ -6,7 +6,7 @@ import os
 import time
 from datetime import datetime, timezone
 
-from . import avisos, db, meteocat, uso_ia, vigilante
+from . import aemet_limite, avisos, db, meteocat, uso_ia, vigilante
 from .cuota import cuota
 from .db import pool
 
@@ -53,6 +53,7 @@ def estado() -> dict:
                        "evitadas": om["peticiones_evitadas"], "evitadas_por_margen": om["evitadas_por_margen"]},
         "avisos_aemet": {"edad_cache_s": None if not avisos._cache[0] else int(time.time() - avisos._cache[0]), "avisos_vigentes": len(avisos._cache[1]),
                          "espera_reintento_s": max(0, int(avisos._hasta - time.time()))},
+        "aemet": aemet_limite.estado(),
         "meteocat": {"consultas_mes": mes, "tope_mes": meteocat.MAX_MES, "consultas_hoy": dia, "tope_dia": meteocat.MAX_DIA},
         "verificacion": {"registros": ver.get("total"), "comparados": ver.get("verificadas"), "modelos": ver.get("modelos"), "ultimo_registro_hace_s": _edad(ver.get("ult")),
                          "pendientes_de_reverificar": ver.get("metodo_antiguo"), "registros_conjunto": ver.get("conjunto")},
@@ -65,11 +66,24 @@ def estado() -> dict:
     return out
 
 
-def _frase_publica(om: dict, aprs_s: int | None, cob: dict) -> tuple[str, str]:
+def aemet_publico() -> dict:
+    """Estado de AEMET para cualquiera: si limita las consultas, hasta cuándo y de cuándo son los avisos guardados."""
+    a = aemet_limite.estado()
+    edad = None if not avisos._cache[0] else round((time.time() - avisos._cache[0]) / 60)
+    return {"limitada": a["limitada"], "hasta": datetime.fromtimestamp(a["hasta"], timezone.utc).isoformat(timespec="minutes") if a.get("hasta") else None,
+            "avisos_guardados_hace_min": edad, "avisos_vigentes": len(avisos._cache[1]) if avisos._cache[0] else None}
+
+
+def _frase_publica(om: dict, aprs_s: int | None, cob: dict, aemet: dict | None = None) -> tuple[str, str]:
     """(nivel ok|aviso|mal, frase) para quien usa la app."""
     if om.get("frenado"):
         return "mal", ("Las previsiones salen de datos guardados: Open-Meteo ha llegado a su límite de consultas hasta "
                        + (time.strftime("%H:%M UTC", time.gmtime(om["frenado_hasta"])) if om.get("frenado_hasta") else "más tarde") + ".")
+    if aemet and aemet.get("limitada"):
+        edad = aemet.get("avisos_guardados_hace_min")
+        cuando = f" (avisos comprobados hace {edad} min)" if edad is not None else ""
+        hora = aemet["hasta"][11:16] + " UTC" if aemet.get("hasta") else "en unos minutos"
+        return "aviso", f"AEMET limita las consultas: sus avisos, observaciones y previsión salen de lo guardado{cuando}; se vuelve a preguntar a las {hora}."
     if max(om.get("porcentaje", {}).values() or [0]) >= 70:
         return "aviso", "Vamos justos de consultas de previsión: puede que algunas tarden o salgan de datos guardados."
     if aprs_s is not None and aprs_s > 1800:
@@ -99,10 +113,11 @@ def publico() -> dict:
            "radiodifusion": {"calculadas": rd_hechas, "total": rd_total,
                              "pendientes": (rd_total - rd_hechas) if rd_total is not None and rd_hechas is not None else None}}
     aprs_s = _edad(obs.get("ult"))
-    nivel, frase = _frase_publica(om, aprs_s, cob)
+    aemet = aemet_publico()
+    nivel, frase = _frase_publica(om, aprs_s, cob, aemet)
     return {"nivel": nivel, "frase": frase, "hora": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%MZ"), "base_datos": base_ok,
             "previsiones": {"porcentaje_cuota": om["porcentaje"], "datos_guardados": om["frenado"],
                             "hasta": datetime.fromtimestamp(om["frenado_hasta"], timezone.utc).isoformat(timespec="minutes") if om.get("frenado_hasta") else None,
                             "motivo": om.get("motivo"), "reserva_para_personas_pct": round(100 * (om["margen"] - om.get("reserva_fondo", 0.5)))},
             "coberturas": cob, "repetidores": {"total": rep.get("total"), "sincronizados_hace_h": None if not rep.get("sync") else round(_edad(rep["sync"]) / 3600, 1)},
-            "aprs": {"ultimo_dato_hace_min": None if aprs_s is None else round(aprs_s / 60)}}
+            "aprs": {"ultimo_dato_hace_min": None if aprs_s is None else round(aprs_s / 60)}, "aemet": aemet}

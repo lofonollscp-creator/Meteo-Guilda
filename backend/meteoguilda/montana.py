@@ -19,7 +19,7 @@ from datetime import datetime, timedelta, timezone
 import httpx
 from fastapi import APIRouter, HTTPException, Query, Request
 
-from . import openmeteo
+from . import aemet_limite, openmeteo
 
 log = logging.getLogger(__name__)
 router = APIRouter()
@@ -167,8 +167,7 @@ async def aludes(http: httpx.AsyncClient, lat: float, lon: float) -> dict:
     if hit and time.time() - hit[0] < TTL_ALUDES_S:
         return {**base, **(hit[1] or {})}
     try:
-        r = await http.get(AEMET.format(area=zona), headers={"api_key": key, "Accept": "application/json"}, timeout=15)
-        r.raise_for_status()
+        r = await aemet_limite.get(http, AEMET.format(area=zona), headers={"api_key": key, "Accept": "application/json"}, timeout=15)
         meta = r.json()
         if meta.get("estado") != 200 or not meta.get("datos"):
             raise ValueError(meta.get("descripcion") or "sin datos")
@@ -178,6 +177,8 @@ async def aludes(http: httpx.AsyncClient, lat: float, lon: float) -> dict:
             texto = t.content.decode("utf-8")
         except UnicodeDecodeError:
             texto = t.content.decode("latin-1")
+    except aemet_limite.Frenado:
+        return {**base, **(hit[1] or {}), "nota": "AEMET limita las consultas ahora mismo: " + ("boletín guardado." if hit and hit[1] else "consulta los enlaces.")}
     except (httpx.HTTPError, ValueError) as e:
         log.warning("AEMET aludes %s: %s", zona, e)
         _aludes[zona] = (time.time() - TTL_ALUDES_S + 600, None)         # reintento en 10 min

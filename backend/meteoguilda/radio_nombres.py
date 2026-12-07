@@ -152,6 +152,9 @@ def resolver(pid: int, aprobar: bool, nota: str | None) -> dict:
     if aprobar and _poner(p["sitio"], p["mhz"], p["nombre"]):
         _refrescar_indices()
     avisar(p, aprobar, nota)
+    if aprobar:
+        from . import radio_cambios
+        radio_cambios.avisar([radio_cambios.de_nombre(p["sitio"], p["mhz"], p["nombre"])])
     return {"id": pid, "estado": "aprobada" if aprobar else "rechazada", "nombre": p["nombre"], "mhz": p["mhz"], "sitio": p["sitio"]}
 
 

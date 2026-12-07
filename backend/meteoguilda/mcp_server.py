@@ -470,6 +470,14 @@ async def resolve_radio_name_proposal(ctx: Context, proposal_id: int, approve: b
 
 
 @mcp.tool()
+async def radio_favorite_changes(ctx: Context, days: int = 90, since: str | None = None) -> dict:
+    """Cambios recientes que afectan a tus radios y centros emisores FAVORITOS: emisores nuevos o dados de baja (Arcom, Francia) y nombres
+    de emisora aprobados por la comunidad. `since` (ISO) para ver solo lo posterior. También llegan por push al detectarse. Requiere OAuth."""
+    p = {"dias": max(1, min(400, days))} | ({"desde": since} if since else {})
+    return await _as(_need_who(ctx), "GET", "/api/radio/favoritos/cambios", params=p)
+
+
+@mcp.tool()
 async def broadcast_data_updates() -> dict:
     """De cuándo son los datos de radio FM/DAB+ (España y Francia), cuándo se comprobaron las fuentes oficiales (Arcom cada mes,
     listados del MTDFP), qué cambió (emisores nuevos y bajas en Francia, ya aplicados) y cuándo toca la próxima comprobación."""
@@ -501,7 +509,8 @@ async def outing_live(lat: float, lon: float, until: str | None = None) -> dict:
 @mcp.tool()
 async def service_status() -> dict:
     """Estado de Radio Guilda en lenguaje llano: si las previsiones salen de datos guardados (cuota de Open-Meteo), coberturas de radio
-    pendientes, repetidores y APRS. Úsalo cuando algo parezca desactualizado."""
+    pendientes, repetidores, APRS y si AEMET limita las consultas (avisos y observaciones de AEMET salen entonces de lo guardado, con su
+    edad en «aemet.avisos_guardados_hace_min»). Úsalo cuando algo parezca desactualizado."""
     return await _call("GET", "/api/estado-servicio")
 
 
