@@ -44,7 +44,7 @@ from . import cuota as cuota_mod
 from .cuota import cuota as cuota_om, hook_antes as _cuota_antes, hook_despues as _cuota_despues
 from . import seguridad
 from . import errores_en, textos_en
-from . import assistant_tools, account, activities, airq, auth, oauth, sources, ai, astro, db, geocode, logbook, openmeteo, portable, qc, luz_historico, radio, radio_calc, radio_dmr, radiodifusion, radio_actualizacion, radio_cambios, radio_nombres, radio_practica, repetidor_propuestas, repeater_sources, routing, satellites, store
+from . import assistant_tools, account, activities, airq, auth, oauth, sources, ai, astro, db, geocode, logbook, openmeteo, portable, qc, luz_historico, radio, radio_calc, radio_dmr, radiodifusion, radio_actualizacion, radio_cambios, al_volante, radio_nombres, radio_practica, repetidor_propuestas, repeater_sources, routing, satellites, store
 from .places import BY_SLUG, PLACES, Place
 
 log = logging.getLogger("api")
@@ -421,6 +421,7 @@ app.include_router(repetidor_propuestas.router)
 app.include_router(radio_nombres.router)
 app.include_router(radio_actualizacion.router)
 app.include_router(radio_cambios.router)
+app.include_router(al_volante.router)
 app.include_router(salida_directo.router)
 app.include_router(consumo_luz_mod.router)
 app.include_router(montana_mod.router)
@@ -847,6 +848,8 @@ class ChatReq(BaseModel):
     home: account.HomeIn | None = None          # «Mi ubicación» (si no llega, se usa la guardada en los ajustes)
     idioma: Literal["es", "en"] | None = None   # idioma de la interfaz: en «en», el asistente responde en inglés
     imagen: str | None = Field(None, max_length=2_700_000)   # foto (data URL JPEG/PNG/WebP) que acompaña a la ÚLTIMA pregunta; no se guarda
+    modo: Literal["texto", "voz", "coche"] | None = None     # voz: se leerá en alto; coche: además está conduciendo (CarPlay)
+    coche: al_volante.CocheCtx | None = None                  # estado del modo coche (radio, ruta, frecuencia y próximo cambio)
 
 
 @app.post("/api/assistant")
@@ -905,6 +908,7 @@ async def _asistente(request: Request, req: ChatReq, aviso=None) -> dict:
     system += memoria.contexto(sub_usuario)               # preferencias que la persona pidió recordar (opt-in; vacío si la memoria está apagada)
     if req.idioma == "en":
         system += "\nLa persona usa la interfaz en inglés: responde siempre en inglés (salvo que te escriba en otro idioma)."
+    system += al_volante.instrucciones_voz(req.modo, req.coche)     # voz / CarPlay: respuestas cortas para oír
     ctx_datos: dict[str, dict] = {}       # datos ya cargados del lugar que se mira y de «Mi ubicación» (para la tarjeta)
 
     async def block(title: str, lat: float, lon: float) -> str:
@@ -993,7 +997,10 @@ async def _asistente(request: Request, req: ChatReq, aviso=None) -> dict:
                         tarjetas = [card, *tarjetas][:3]
                         uso = [{"nombre": "prevision", "etiqueta": "Previsión de modelos", "lugar": lug["name"], "ok": True}, *uso]
                         env.usados.insert(0, {"name": lug["name"], "lat": round(lug["lat"], 4), "lon": round(lug["lon"], 4)})
-                return {"answer": respuesta, "model": model, "herramientas": uso, "lugares": env.usados[:6], "tarjetas": tarjetas}
+                out = {"answer": respuesta, "model": model, "herramientas": uso, "lugares": env.usados[:6], "tarjetas": tarjetas}
+                if req.modo in ("voz", "coche"):
+                    out["voz"] = al_volante.para_voz(respuesta)        # lo que la app lee en voz alta (sin markdown, unidades enteras)
+                return out
             raise HTTPException(502, "La IA no ha respondido")
         aviso({"t": "herr", "items": [{"nombre": c["name"], "etiqueta": assistant_tools.ETIQUETAS.get(c["name"], c["name"])} for c in llamadas]})
         res = await assistant_tools.ejecutar_todas(env, llamadas)

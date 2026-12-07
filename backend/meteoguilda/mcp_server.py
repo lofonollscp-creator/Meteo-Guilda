@@ -823,10 +823,18 @@ async def generate_ai_forecast(ctx: Context, lat: float | None = None, lon: floa
 
 
 @mcp.tool()
-async def ask_assistant(ctx: Context, question: str, lat: float | None = None, lon: float | None = None, name: str | None = None) -> dict:
+async def driving_brief(lat: float, lon: float, radio: str | None = None) -> dict:
+    """Resumen AL VOLANTE (modo coche / CarPlay) en un punto: lluvia de la próxima hora, rachas fuertes, avisos oficiales y, con `radio`,
+    en qué frecuencia FM (o bloque DAB+) se oye aquí. `frase` está lista para leerla en voz alta."""
+    return await _call("GET", "/api/coche/resumen", params={k: v for k, v in {"lat": lat, "lon": lon, "radio": radio}.items() if v is not None})
+
+
+@mcp.tool()
+async def ask_assistant(ctx: Context, question: str, lat: float | None = None, lon: float | None = None, name: str | None = None,
+                        voice: bool = False) -> dict:
     """Pregunta al asistente de Meteo Guilda (tu proveedor y modelo de Ajustes; consume tokens). Recibe los datos reales del lugar (lat+lon) y de tu ubicación
-    guardada: «¿qué tiempo hace aquí?» usa tu ubicación. Requiere OAuth."""
-    body = {"messages": [{"role": "user", "content": question}], "lat": lat, "lon": lon, "name": name}
+    guardada: «¿qué tiempo hace aquí?» usa tu ubicación. Con voice=true responde corto para leer en voz alta (campo «voz»). Requiere OAuth."""
+    body = {"messages": [{"role": "user", "content": question}], "lat": lat, "lon": lon, "name": name, "modo": "voz" if voice else None}
     return await _as(_need_who(ctx), "POST", "/api/assistant", json={k: v for k, v in body.items() if v is not None})
 
 
