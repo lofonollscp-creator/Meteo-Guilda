@@ -360,3 +360,31 @@ CREATE TABLE IF NOT EXISTS radio_favoritos (
 -- «radio» (dic-2026): una radio por su nombre (ref = nombre), no un centro emisor
 ALTER TABLE radio_favoritos DROP CONSTRAINT IF EXISTS radio_favoritos_tipo_check;
 ALTER TABLE radio_favoritos ADD CONSTRAINT radio_favoritos_tipo_check CHECK (tipo IN ('repetidor', 'emisora', 'radio'));
+
+-- Rendimiento (dic-2026): agregados por hora y ruta del servidor y métricas que manda la app (sin persona)
+CREATE TABLE IF NOT EXISTS rendimiento_rutas (
+  hora    TIMESTAMPTZ NOT NULL,
+  ruta    TEXT NOT NULL,
+  n       INTEGER NOT NULL,
+  p50_ms  DOUBLE PRECISION NOT NULL,
+  p95_ms  DOUBLE PRECISION NOT NULL,
+  max_ms  DOUBLE PRECISION NOT NULL,
+  PRIMARY KEY (hora, ruta)
+);
+CREATE TABLE IF NOT EXISTS rendimiento_app (
+  id            BIGSERIAL PRIMARY KEY,
+  recibido      TIMESTAMPTZ NOT NULL DEFAULT now(),
+  version       TEXT NOT NULL,
+  build         TEXT NOT NULL,
+  modelo        TEXT,
+  ios           TEXT,
+  arranque_ms   DOUBLE PRECISION,
+  hoy_datos_ms  DOUBLE PRECISION,
+  hoy_cache     BOOLEAN,
+  bloqueos_s    DOUBLE PRECISION,
+  memoria_mb    DOUBLE PRECISION,
+  peticiones    INTEGER,
+  bytes_red     BIGINT,
+  origen        TEXT NOT NULL DEFAULT 'app'
+);
+CREATE INDEX IF NOT EXISTS rendimiento_app_recibido ON rendimiento_app (recibido);

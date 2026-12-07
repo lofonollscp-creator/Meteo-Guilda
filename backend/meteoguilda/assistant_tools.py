@@ -113,6 +113,10 @@ CATALOGO: dict[str, tuple[str, str]] = {
     "estado_servicio": ("ESTADO DEL SERVICIO: si las previsiones salen de datos guardados (límite de Open-Meteo), coberturas de radio "
                         "pendientes, repetidores, APRS y si AEMET limita las consultas (sus avisos salen entonces de lo guardado; di de cuándo). "
                         "Úsala si algo parece viejo o falla.", ""),
+    "panorama_hoy": ("PANORAMA DE HOY de un lugar en una consulta («¿cómo pinta hoy en X?», «resúmeme el día»): resumen de la previsión, "
+                     "avisos oficiales, salida y puesta de sol, mar si es costa y la mejor ventana de cada actividad.", "lugar"),
+    "rendimiento": ("RENDIMIENTO del servicio y de la app («¿va lenta la app?», «¿qué tarda más?»): rutas más lentas, tiempo hasta ver datos "
+                    "en Hoy y arranque por build. Explícalo en llano (la mitad de las veces / en el peor 5 %).", "dias (opcional)"),
     "al_volante": ("RESUMEN AL VOLANTE («voy conduciendo, ¿qué me espera?», «¿qué pongo para escuchar X aquí?»): lluvia de la próxima hora, "
                    "rachas fuertes, avisos y en qué frecuencia se oye una radio donde estás. Da una frase para leer en voz alta.", "lugar, radio (opcional)"),
     "salida_directo": ("SALIDA EN DIRECTO («estoy fuera, ¿cómo va?»): lluvia de la próxima hora, rachas ahora, minutos de luz que quedan, "
@@ -932,6 +936,13 @@ async def ejecutar(env: Entorno, nombre: str, a: dict) -> dict:
             return {**out, "ok": True, "resultado": {k: r.get(k) for k in ("distancia_km", "cobertura_pct", "huecos", "mejores", "sin_calcular", "nota")}}
         if nombre == "estado_servicio":
             return {**out, "ok": True, "resultado": await _api(env, "GET", "/api/estado-servicio")}
+        if nombre == "rendimiento":
+            try:
+                dias = min(max(int(float(a.get("dias") or 14)), 1), 90)
+            except (TypeError, ValueError):
+                dias = 14
+            r = await _api(env, "GET", "/api/rendimiento", params={"dias": dias})
+            return {**out, "ok": True, "resultado": {"frase": r.get("frase"), "rutas": (r.get("rutas") or [])[:6], "app": (r.get("app") or [])[:3]}}
         if nombre == "historico_luz":
             try:
                 dias = min(max(int(float(a.get("dias") or 7)), 1), 30)
@@ -1192,6 +1203,14 @@ async def ejecutar(env: Entorno, nombre: str, a: dict) -> dict:
                 prm["banda"] = str(a["banda"])[:6]
             r = await _api(env, "GET", "/api/radio/cobertura/punto", params=prm)
             r = {**r, "cubren": (r.get("cubren") or [])[:12]}
+        elif nombre == "panorama_hoy":
+            r = await _api(env, "POST", "/api/inicio", json={"casa": {"id": "casa", **c}, "ajustes": False, "ia": False})
+            casa = r.get("casa") or {}
+            r = {"prevision": (casa.get("prevision") or {}).get("pronostico"), "avisos": casa.get("avisos"),
+                 "astro": {k: (casa.get("astro") or {}).get(k) for k in ("orto", "ocaso", "horas_de_luz")},
+                 "mar": casa.get("mar") if (casa.get("mar") or {}).get("disponible", True) else None,
+                 "actividades": {a: ((v or {}).get("ventanas") or [None])[0] for a, v in (casa.get("actividades") or {}).items()},
+                 "errores": r.get("errores")}
         elif nombre == "al_volante":
             prm = dict(c)
             if a.get("radio"):
@@ -1318,7 +1337,7 @@ def respuesta_para_modelo(llamadas: list[dict], res: list[dict], ultima: bool) -
 
 ETIQUETAS = {"buscar_lugar": "Búsqueda de lugar", "prevision": "Previsión de modelos", "avisos": "Avisos oficiales", "prediccion_oficial": "Predicción oficial", "aire": "Calidad del aire",
              "mar": "Estado del mar", "comparar": "Comparación", "actividad": "Ventanas de actividad", "ruta": "Ruta con meteo",
-             "observaciones": "Estaciones cercanas", "propagacion": "Propagación VHF", "condiciones_hf": "Condiciones HF", "repetidores": "Repetidores", "cobertura_radio": "Cobertura de repetidores", "radio_fm": "Radio FM", "estado_servicio": "Estado del servicio", "salida_directo": "Salida en directo", "al_volante": "Al volante", "memorias_radio": "Memorias de radio", "radio_ruta": "Radio por el camino", "favoritos_radio": "Favoritos de radio", "buscar_radio": "Buscar radio", "sintonizar_ruta": "Sintoniza por el camino", "proponer_repetidor": "Proponer repetidor", "memorias_fm": "Radios FM para la emisora", "mis_propuestas": "Mis propuestas", "nombrar_emisora": "Nombrar emisora", "datos_radio": "Datos de radio", "cambios_favoritos": "Cambios en tus radios", "revisar_propuestas": "Revisar propuestas", "radio_dab": "Radio DAB+", "repetidor_bm": "BrandMeister", "enlace_radio": "Perfil de enlace", "calculadora_radio": "Calculadora de radio",
+             "observaciones": "Estaciones cercanas", "propagacion": "Propagación VHF", "condiciones_hf": "Condiciones HF", "repetidores": "Repetidores", "cobertura_radio": "Cobertura de repetidores", "radio_fm": "Radio FM", "estado_servicio": "Estado del servicio", "salida_directo": "Salida en directo", "al_volante": "Al volante", "rendimiento": "Rendimiento", "panorama_hoy": "Panorama de hoy", "memorias_radio": "Memorias de radio", "radio_ruta": "Radio por el camino", "favoritos_radio": "Favoritos de radio", "buscar_radio": "Buscar radio", "sintonizar_ruta": "Sintoniza por el camino", "proponer_repetidor": "Proponer repetidor", "memorias_fm": "Radios FM para la emisora", "mis_propuestas": "Mis propuestas", "nombrar_emisora": "Nombrar emisora", "datos_radio": "Datos de radio", "cambios_favoritos": "Cambios en tus radios", "revisar_propuestas": "Revisar propuestas", "radio_dab": "Radio DAB+", "repetidor_bm": "BrandMeister", "enlace_radio": "Perfil de enlace", "calculadora_radio": "Calculadora de radio",
              "satelites": "Pasos de satélite", "astro": "Sol y luna", "portatil": "Operación portátil", "ventanas_radio": "Ventanas de radio",
              "locator": "Locator", "anotar_qso": "Anotar contacto", "probabilidades": "Probabilidades (conjuntos)",
              "proximas_horas": "Próximas 3 horas", "acierto_modelos": "Acierto de los modelos", "cluster_dx": "Clúster DX", "aprs_cerca": "APRS cercano",
