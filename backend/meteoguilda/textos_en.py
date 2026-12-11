@@ -112,6 +112,13 @@ EXACTO.update({
     "estaciones oficiales a ≤ 15 km.":
         "Rain every 15 min from high-resolution models (ICON-D2, AROME) via Open-Meteo, checked against what official stations within 15 km "
         "measured in the last hour.",
+    "Lluvia cada 15 min de los modelos de alta resolución (ICON-D2, AROME) vía Open-Meteo, contrastada con lo medido en la última hora por las "
+    "estaciones oficiales a ≤ 15 km. Temperatura y humedad de ahora: el modelo más la diferencia que tenía con las estaciones oficiales "
+    "cercanas a la hora de su última lectura (llevada a la altitud del punto).":
+        "Rain every 15 min from high-resolution models (ICON-D2, AROME) via Open-Meteo, checked against what official stations within 15 km "
+        "measured in the last hour. Current temperature and humidity: the model plus the difference it had with nearby official stations at "
+        "the time of their latest reading (brought to the altitude of the point).",
+    "Del modelo (no hay estaciones oficiales cerca a altitud parecida).": "From the model (no official stations nearby at a similar altitude).",
     "Probabilidad de lluvia (≥ 0,2 mm en la hora) de los conjuntos frente a las estaciones oficiales. Brier: 0 es perfecto; BSS > 0 = mejor que "
     "decir siempre la frecuencia observada del periodo.":
         "Ensemble rain probability (≥ 0.2 mm in the hour) against official stations. Brier: 0 is perfect; BSS > 0 = better than always "
@@ -130,6 +137,10 @@ PATRONES += [(re.compile(p), r) for p, r in [
      rf"de los modelos \({N} °C\)\. Se reactiva sola cuando deja de ser así\.$",
      r"Correction paused: over the last \1 days the corrected forecast (\2 °C mean error) did worse than the plain average of the models "
      r"(\3 °C). It resumes by itself when that stops being the case."),
+    (rf"^Ajustada a lo que mide (.+?) \({N} km\)(?:: el modelo daba {N} °C)?\.$",
+     lambda m: f"Adjusted to what {m[1]} ({m[2]} km) measures" + (f": the model said {m[3]} °C." if m[3] else ".")),
+    (rf"^Ajustada a lo que miden {N} estaciones cercanas \(la más próxima, (.+?), a {N} km\)(?:: el modelo daba {N} °C)?\.$",
+     lambda m: f"Adjusted to what {m[1]} nearby stations measure (closest, {m[2]}, {m[3]} km away)" + (f": the model said {m[4]} °C." if m[4] else ".")),
     (r"^Llueve \(([^)]+)\) y debería parar hacia las (\d\d:\d\d)\.$", lambda m: f"Raining ({INTENSIDAD.get(m[1], m[1])}); it should stop around {m[2]}."),
     (rf"^Lluvia ([a-zé ]+?) durante las próximas 3 h \(≈ {N} mm\)\.$", lambda m: f"{INTENSIDAD.get(m[1], m[1]).capitalize()} rain for the next 3 h (≈ {m[2]} mm)."),
     (rf"^Lluvia ([a-zé ]+?) (?:a partir de las (\d\d:\d\d)|ya)(?:, hasta las (\d\d:\d\d))? \(≈ {N} mm en 3 h\)\.$",

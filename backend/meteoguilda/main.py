@@ -269,6 +269,10 @@ async def precalentar_casas(http: httpx.AsyncClient) -> int:
         if not inicio.puede_precalentar(cuota_om.estado()):
             break
         hit = _forecasts.get(_key(la, lo))
+        try:
+            await ahora_mod.obtener(http, la, lo)          # tiempo de este momento (≈ 1 de cuota); con copia, al momento
+        except Exception as e:  # noqa: BLE001
+            log.warning("precalentar ahora: %s", e)
         if hit and time.time() - hit[0] < SUMMARY_TTL * 0.8:
             continue
         try:
@@ -399,6 +403,7 @@ async def lifespan(app: FastAPI):
         await asyncio.to_thread(radio_nombres.aplicar)     # nombres de emisoras aprobados por la comunidad
     tasks.append(asyncio.create_task(cuota_loop()))
     tasks.append(asyncio.create_task(rendimiento.bucle()))        # vuelca tiempos por ruta a la base cada 15 min
+    tasks.append(asyncio.create_task(sources.bucle_vivas(app.state.http)))   # últimas lecturas de Meteocat, sin esperar en cada petición
     app.state.fuentes_alertas = fuentes_alertas(app.state.http)
     for problema in configuracion.avisos():
         log.warning("configuración sospechosa: %s", problema)

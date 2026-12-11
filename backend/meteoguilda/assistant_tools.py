@@ -29,7 +29,8 @@ MAX_CHARS = 3200       # resultado devuelto al modelo por herramienta
 # nombre -> (descripción para el modelo, argumentos). «lugar» = nombre de pueblo/ciudad, «aquí» o «mi ubicación».
 CATALOGO: dict[str, tuple[str, str]] = {
     "buscar_lugar": ("Busca pueblos, ciudades o parajes por nombre y devuelve coordenadas.", "consulta"),
-    "prevision": ("Previsión de modelos (hasta 5 días, medias y confianza) de un lugar.", "lugar"),
+    "prevision": ("Previsión de modelos (hasta 5 días, medias y confianza) de un lugar, y en `ahora_mismo` el tiempo de este momento con la "
+                  "temperatura ajustada a lo que miden las estaciones oficiales cercanas: úsalo para «¿qué temperatura hace?».", "lugar"),
     "avisos": ("Avisos oficiales vigentes (AEMET) en un lugar.", "lugar"),
     "prediccion_oficial": ("Predicción oficial: del Meteocat a 8 días en Cataluña y, fuera (o si no hay), la de AEMET del municipio a 7 días comparada con la de Guilda. "
                            "Úsala para contrastar con los modelos, no en cada respuesta: las cuotas son limitadas.", "lugar"),
@@ -146,7 +147,8 @@ CATALOGO: dict[str, tuple[str, str]] = {
     "locator": ("Locator Maidenhead de un lugar, o coordenadas de un locator.", "lugar o locator"),
     "probabilidades": ("Probabilidades de los conjuntos (122 escenarios de ECMWF, ICON y GEFS): probabilidad de lluvia por día y por tramo de 3 h, "
                        "máximas y mínimas en percentiles y rachas. Úsala para «¿qué probabilidad hay de…?» o cuando haya dudas entre modelos.", "lugar"),
-    "proximas_horas": ("Lluvia cada 15 min en las próximas 3 h y si las estaciones cercanas miden lluvia ahora («¿me mojo si salgo ya?»).", "lugar"),
+    "proximas_horas": ("Tiempo de este momento (temperatura y humedad ajustadas a las estaciones oficiales cercanas; `actual.fuente` dice si es "
+                       "medida o del modelo), lluvia cada 15 min en las próximas 3 h y si las estaciones cercanas miden lluvia ahora («¿me mojo si salgo ya?»).", "lugar"),
     "fiabilidad": ("CUÁNTO FIARSE de la previsión aquí: error típico de temperatura y viento y % de aciertos de si llueve o no de la previsión de "
                    "Guilda (30 días, a 24 h, frente a estaciones oficiales), mejor modelo por variable, y la previsión OFICIAL de AEMET del municipio "
                    "comparada día a día con la de Guilda. Úsala para dar cifras concretas de confianza.", "lugar"),
@@ -1173,11 +1175,19 @@ async def ejecutar(env: Entorno, nombre: str, a: dict) -> dict:
                  "ventanas": r["ventanas"][:4], "mareas": r["mareas"], "orientacion": r["orientacion"]["texto"], "nota": r["nota"]}
             return {**out, "ok": True, "resultado": r}
         if nombre == "prevision":
-            d = await _api(env, "GET", "/api/forecast", params=c)
+            d, ah = await asyncio.gather(_api(env, "GET", "/api/forecast", params=c), _api(env, "GET", "/api/ahora", params=c), return_exceptions=True)
+            if isinstance(d, BaseException):
+                raise d
             r = {"lugar": p["name"], "datos": ai.ai_view(d["datos"], 12)}
             if d.get("datos_guardados"):
                 r["datos_guardados"] = {**d["datos_guardados"], "nota": "Previsión de datos guardados, no recién calculada: díselo y cuánto tiene."}
             out["tarjeta"] = tarjeta_prevision(p, d["datos"])
+            act = None if isinstance(ah, BaseException) else (ah or {}).get("actual")
+            if act and act.get("temp_c") is not None:
+                # «qué tiempo hace ahora»: el de este momento (ajustado a estaciones), no el del primer tramo de 3 h de la previsión
+                r["ahora_mismo"] = {k: act.get(k) for k in ("temp_c", "sensacion_c", "humedad_pct", "viento_kmh", "racha_kmh", "fuente", "nota")}
+                if out["tarjeta"]:
+                    out["tarjeta"]["ahora"] |= {"temp": act["temp_c"], "fuente": act.get("fuente"), "nota": act.get("nota")}
         elif nombre == "avisos":
             r = await _api(env, "GET", "/api/avisos", params=c)
         elif nombre == "prediccion_oficial":

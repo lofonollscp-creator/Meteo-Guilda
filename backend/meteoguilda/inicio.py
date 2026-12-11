@@ -40,6 +40,7 @@ class InicioReq(BaseModel):
     ia: bool = True                         # lectura de IA ya generada (nunca gasta tokens)
     aire: bool = True                       # /api/air de casa y de cada lugar con lat+lon
     refrescar: bool = False                 # refresh=1 en la previsión de casa
+    ahora: bool = True                      # /api/ahora de casa: tiempo de este momento ajustado a las estaciones y lluvia cada 15 min
 
 
 CASAS_MAX = 20
@@ -111,6 +112,8 @@ async def componer(app, request: Request, req: InicioReq) -> dict:
             tareas["casa.prevision"] = get("/api/forecast", q)
             if req.ia:
                 tareas["casa.ia"] = get("/api/forecast/ai", {k: v for k, v in _q(req.casa).items() if k != "name"} | {"solo_cache": "1"})
+            if req.ahora:
+                tareas["casa.ahora"] = get("/api/ahora", {k: v for k, v in _q(req.casa).items() if k != "name"})
             co = _coords(req.casa)
             if co and req.aire:
                 tareas["casa.aire"] = get("/api/air", co)
@@ -152,7 +155,7 @@ async def componer(app, request: Request, req: InicioReq) -> dict:
 
 @router.post("/api/inicio")
 async def inicio(request: Request, req: InicioReq):
-    """Todo lo que necesita la pantalla Hoy en un viaje: ajustes y lugares, previsión + lectura de IA ya hecha + astro, avisos, mar,
+    """Todo lo que necesita la pantalla Hoy en un viaje: ajustes y lugares, previsión + lectura de IA ya hecha + «ahora» + astro, avisos, mar,
     precisión y actividades de casa, y previsión + IA de cada lugar de `lugares` (≤12). Cada sección es la respuesta de su ruta;
     las que fallan van a `errores` con su motivo."""
     return await componer(request.app, request, req)

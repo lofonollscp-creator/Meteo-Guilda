@@ -158,7 +158,9 @@ async def get_probabilities(place: str | None = None, lat: float | None = None, 
 @mcp.tool()
 async def get_next_hours(place: str | None = None, lat: float | None = None, lon: float | None = None) -> dict:
     """Tiempo actual y lluvia cada 15 minutos en las próximas 3 h (modelos de alta resolución ICON-D2/AROME), con una frase por reglas
-    y la lluvia medida en la última hora por las estaciones oficiales cercanas. Para «¿me mojo si salgo ya?»."""
+    y la lluvia medida en la última hora por las estaciones oficiales cercanas. Para «¿me mojo si salgo ya?» y «¿qué temperatura hace?»:
+    `actual.temp_c` y `actual.humedad_pct` van ajustadas a lo que miden las estaciones oficiales cercanas de altitud parecida
+    (`actual.fuente` = estaciones | modelo; `actual.temp_modelo_c` es la del modelo sin ajustar y `actual.nota` lo explica)."""
     return await _call("GET", "/api/ahora", params={"place": place} if place else {"lat": lat, "lon": lon})
 
 
