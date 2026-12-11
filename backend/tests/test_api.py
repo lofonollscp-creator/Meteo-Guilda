@@ -30,6 +30,15 @@ def api(clean, monkeypatch):
         return []
     monkeypatch.setattr(main.sources, "nearby", no_sources)
 
+    async def sin_ahora(http, lat, lon, k, ahora=None):        # /api/ahora sin red (Open-Meteo de verdad frenaría la cuota de los demás tests)
+        return None
+
+    async def sin_bucle(http):
+        return None
+    monkeypatch.setattr(main.ahora_mod, "_calcular", sin_ahora)
+    monkeypatch.setattr(main.sources, "bucle_vivas", sin_bucle)
+    main.ahora_mod._cache.clear()
+
     async def fetch(lat, lon, days=5, client=None):
         return future_data(lat, lon)
 
