@@ -20,6 +20,12 @@ UA = {"User-Agent": "MeteoGuilda/1.0 (+https://radio.guildawork.com)"}
 TTL = 600
 _cache: dict[tuple, tuple[float, list]] = {}
 _xema_meta: tuple[float, list[dict]] = (0, [])
+# Últimas lecturas de TODAS las estaciones XEMA en una sola consulta (≈ 2-3 s), renovada en segundo plano: así «ahora» y la previsión no
+# esperan a Transparència Catalunya en cada punto. Lecturas por (estación, variable): [(hora ISO UTC, valor)].
+VIVAS_TTL, VIVAS_MAX = 600, 3600
+_vivas: tuple[float, dict[tuple[str, str], list[tuple[str, float]]]] = (0, {})
+_vivas_tarea: asyncio.Task | None = None
+_VARS = "'30','31','32','33','34','35','50'"
 
 
 def haversine(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
@@ -119,6 +125,48 @@ async def _xema_stations(http: httpx.AsyncClient) -> list[dict]:
     return st
 
 
+async def _bajar_vivas(http: httpx.AsyncClient) -> bool:
+    global _vivas
+    desde = (datetime.now(timezone.utc) - timedelta(minutes=150)).strftime("%Y-%m-%dT%H:%M:%S")
+    try:
+        r = await http.get(f"{XEMA}/nzvn-apee.json", params={"$where": f"codi_variable in ({_VARS}) AND data_lectura > '{desde}'",
+                                                             "$limit": 30000, "$select": "codi_estacio,codi_variable,data_lectura,valor_lectura"},
+                           headers=UA, timeout=20)
+        r.raise_for_status()
+        lect: dict[tuple[str, str], list[tuple[str, float]]] = {}
+        for x in r.json():
+            try:
+                lect.setdefault((x["codi_estacio"], x["codi_variable"]), []).append((x["data_lectura"], float(x["valor_lectura"])))
+            except (KeyError, TypeError, ValueError):
+                continue
+    except Exception as e:  # noqa: BLE001
+        log.warning("XEMA (todas): %s %s", type(e).__name__, e)
+        return False
+    if lect:
+        _vivas = (time.time(), lect)
+    return bool(lect)
+
+
+async def lecturas_vivas(http: httpx.AsyncClient) -> dict[tuple[str, str], list[tuple[str, float]]] | None:
+    """Últimas lecturas XEMA de todas las estaciones. Con copia de menos de VIVAS_MAX no espera nunca (renueva en segundo plano)."""
+    global _vivas_tarea
+    edad = time.time() - _vivas[0]
+    if edad < VIVAS_TTL:
+        return _vivas[1]
+    if edad < VIVAS_MAX and _vivas[1]:
+        if _vivas_tarea is None or _vivas_tarea.done():
+            _vivas_tarea = asyncio.create_task(_bajar_vivas(http))
+        return _vivas[1]
+    return _vivas[1] if await _bajar_vivas(http) else None
+
+
+async def bucle_vivas(http: httpx.AsyncClient) -> None:
+    """Cada 9 min, las últimas lecturas XEMA (en cada proceso: la copia es de memoria). Nunca termina por un fallo."""
+    while True:
+        await _bajar_vivas(http)
+        await asyncio.sleep(VIVAS_TTL - 60)
+
+
 async def xema_near(http: httpx.AsyncClient, lat: float, lon: float, km: float = 40, n: int = 4, alt_ref: float | None = None,
                     hacia: datetime | None = None) -> list[dict]:
     """Estaciones XEMA (Meteocat) cercanas y operativas. `alt_ref`: solo las de altitud parecida (verificación). `hacia` (UTC): la lectura más
@@ -135,21 +183,26 @@ async def xema_near(http: httpx.AsyncClient, lat: float, lon: float, km: float =
         near = [(d, s) for d, s in near if d <= km and representativa(s.get("alt"), alt_ref)][:12]
         if not near:
             return []
+        vivas = await lecturas_vivas(http) if hacia is None else None
         codes = ",".join(f"'{s['codi']}'" for _, s in near)
         desde = (objetivo - timedelta(hours=3 if hacia is None else 1)).strftime("%Y-%m-%dT%H:%M:%S")
         hasta = (objetivo + timedelta(minutes=10 if hacia is None else 60)).strftime("%Y-%m-%dT%H:%M:%S")
-        r = await http.get(f"{XEMA}/nzvn-apee.json", params={
-            "$where": f"codi_estacio in ({codes}) AND codi_variable in ('30','31','32','33','34','35','50') "
-                      f"AND data_lectura > '{desde}' AND data_lectura <= '{hasta}'",
-            "$order": "data_lectura DESC", "$limit": 1500, "$select": "codi_estacio,codi_variable,data_lectura,valor_lectura"},
-            headers=UA, timeout=12)
-        r.raise_for_status()
         lect: dict[tuple[str, str], list[tuple[str, float]]] = {}
-        for x in r.json():
-            try:
-                lect.setdefault((x["codi_estacio"], x["codi_variable"]), []).append((x["data_lectura"], float(x["valor_lectura"])))
-            except (KeyError, TypeError, ValueError):
-                continue
+        if vivas is not None:
+            mias = {s["codi"] for _, s in near}
+            lect = {k: v for k, v in vivas.items() if k[0] in mias}
+        else:
+            r = await http.get(f"{XEMA}/nzvn-apee.json", params={
+                "$where": f"codi_estacio in ({codes}) AND codi_variable in ({_VARS}) "
+                          f"AND data_lectura > '{desde}' AND data_lectura <= '{hasta}'",
+                "$order": "data_lectura DESC", "$limit": 1500, "$select": "codi_estacio,codi_variable,data_lectura,valor_lectura"},
+                headers=UA, timeout=12)
+            r.raise_for_status()
+            for x in r.json():
+                try:
+                    lect.setdefault((x["codi_estacio"], x["codi_variable"]), []).append((x["data_lectura"], float(x["valor_lectura"])))
+                except (KeyError, TypeError, ValueError):
+                    continue
     except Exception as e:  # noqa: BLE001
         log.warning("XEMA: %s %s", type(e).__name__, e)
         return []

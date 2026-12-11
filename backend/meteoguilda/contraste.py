@@ -22,10 +22,31 @@ def _par(estaciones: list[dict], clave: str, modelo: float | None, tipo: str) ->
     return {"obs": round(obs, 1), "modelo": round(modelo, 1), "dif": dif, "acuerdo": "alto" if abs(dif) <= lo else "medio" if abs(dif) <= med else "bajo", "n": len(xs)}
 
 
+ALT_MAX_M = 350          # estaciones a más diferencia de altitud con el punto no lo representan (cumbre, fondo de valle)
+GRADIENTE_C_M = 0.0065
+
+
+def cercanas(ctx: dict) -> list[dict]:
+    """Estaciones a ≤ RADIO_KM, sin las de altitud muy distinta y con la temperatura llevada a la altitud del punto (si se conocen las dos)."""
+    elev = (ctx.get("ubicacion") or {}).get("altitud_m")
+    out = []
+    for s in ctx.get("estaciones_cercanas") or []:
+        if (s.get("dist_km") or 0) > RADIO_KM:
+            continue
+        alt = s.get("alt_m")
+        if elev is not None and alt is not None:
+            if abs(alt - elev) > ALT_MAX_M:
+                continue
+            if s.get("temp_c") is not None:
+                s = {**s, "temp_c": round(s["temp_c"] + GRADIENTE_C_M * (alt - elev), 1)}
+        out.append(s)
+    return out
+
+
 def contrastar(ctx: dict) -> dict | None:
     """None si no hay estaciones cercanas o datos de los modelos."""
     tramos = ctx.get("tramos") or []
-    cerca = [s for s in (ctx.get("estaciones_cercanas") or []) if (s.get("dist_km") or 0) <= RADIO_KM]
+    cerca = cercanas(ctx)
     if not tramos or not cerca:
         return None
     t0 = tramos[0]
@@ -56,7 +77,7 @@ def ajustar_primeras_horas(ctx: dict, c: dict) -> dict | None:
     t = c.get("temp")
     if not t or t["n"] < 2 or not AJUSTE_MIN_C <= abs(t["dif"]) <= AJUSTE_MAX_C:
         return None
-    cerca = [s["temp_c"] for s in (ctx.get("estaciones_cercanas") or []) if (s.get("dist_km") or 0) <= RADIO_KM and s.get("temp_c") is not None]
+    cerca = [s["temp_c"] for s in cercanas(ctx) if s.get("temp_c") is not None]
     if len(cerca) < 2 or max(cerca) - min(cerca) > AJUSTE_DISPERSION_MAX_C:
         return None
     tramos = ctx.get("tramos") or []

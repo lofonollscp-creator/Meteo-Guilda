@@ -77,7 +77,7 @@ async def test_metar_y_xema():
                 for v, val in [("32", "10.2"), ("30", "2.5"), ("50", "5"), ("33", "81"), ("34", "990.1"), ("31", "270")]] + [{"codi_estacio": "X1", "codi_variable": "35", "data_lectura": d, "valor_lectura": v} for d, v in [("2026-11-22T23:30:00.000", "0.4"), ("2026-11-22T23:00:00.000", "0.6"), ("2026-11-22T22:30:00.000", "5")]]
         return httpx.Response(200, json=rows)
 
-    sources._cache.clear(); sources._xema_meta = (0, [])
+    sources._cache.clear(); sources._xema_meta = (0, []); sources._vivas = (0, {})
     async with _mock(h) as c:
         r = await sources.nearby(c, 41.62, 0.62, 40)
     por = {o["fuente"]: o for o in r}
@@ -91,7 +91,7 @@ async def test_metar_y_xema():
 async def test_fuentes_nunca_lanzan():
     def h(req):
         return httpx.Response(500)
-    sources._cache.clear(); sources._xema_meta = (0, [])
+    sources._cache.clear(); sources._xema_meta = (0, []); sources._vivas = (0, {})
     async with _mock(h) as c:
         assert await sources.nearby(c, 41.62, 0.62, 40) == []
         assert await sources.xema_near(c, 50.0, 8.0) == []                       # fuera de Cataluña: ni se consulta
