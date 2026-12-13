@@ -221,6 +221,8 @@ def delete_me(request: Request):
     push.borrar_de(user["sub"])          # dispositivos de notificaciones
     alertas.borrar_de(user["sub"])       # alertas de radio y salidas, sus límites y lo enviado
     rutas_guardadas.borrar_de(user["sub"])
+    from . import recorridos
+    recorridos.borrar_de(user["sub"])        # recorridos grabados (trazas GPS)
     from . import radio_practica, repetidor_propuestas
     radio_practica.borrar_de(user["sub"])    # favoritos de radio
     repetidor_propuestas.borrar_de(user["sub"])   # propuestas de repetidores
