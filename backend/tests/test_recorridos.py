@@ -79,6 +79,22 @@ def test_estadisticas_descuentan_paradas():
     assert sin_t["tiempo_total_s"] is None and sin_t["distancia_km"] > 2.9
 
 
+def test_pausa_no_cuenta_el_salto():
+    """Tras pausar la grabación, lo andado en pausa (el salto al primer punto nuevo) no suma distancia ni movimiento."""
+    ini = datetime(2024, 5, 1, 8, tzinfo=timezone.utc)
+    pts = [{"lat": 41.0 + i * 0.001, "lon": 2.0, "t": ini + timedelta(seconds=60 * i)} for i in range(5)]
+    tras = [{"lat": 41.02 + i * 0.001, "lon": 2.0, "t": ini + timedelta(seconds=600 + 60 * i)} for i in range(5)]
+    tras[0]["pausa"] = True
+    est = recorridos.estadisticas(pts + tras)
+    assert abs(est["distancia_km"] - 8 * 0.1112) < 0.01 and est["tiempo_movimiento_s"] == 8 * 60
+    traza = recorridos._compacta(pts + tras)
+    assert len(traza[5]) == 5 and len(traza[4]) == 4
+    gpx = recorridos.gpx({"inicio": ini, "traza": traza, "nombre": "x", "deporte": "pie"})
+    assert gpx.count("<trkseg>") == 2
+    leido = formatos_ruta.leer(gpx)["puntos"]
+    assert leido[5].get("pausa") and not any(p.get("pausa") for p in leido[:5] + leido[6:])
+
+
 def test_api_recorridos(cli):  # noqa: F811
     _limpia()
     ini = datetime(2020, 6, 1, 7, tzinfo=timezone.utc)         # antiguo: no consulta estaciones

@@ -37,6 +37,7 @@ class PuntoRec(BaseModel):
     lon: float = Field(ge=-180, le=180)
     ele: float | None = Field(None, ge=-500, le=9000)
     t: datetime | None = None
+    pausa: bool | None = None   # primer punto tras una pausa: el salto desde el anterior no cuenta
 
 
 class RecorridoIn(BaseModel):
@@ -70,10 +71,11 @@ def _ritmo(seg: float, km: float) -> str | None:
 
 
 def estadisticas(pts: list[dict]) -> dict:
-    """Distancia, tiempos, ritmo, desnivel, altitudes y parciales por km. Los puntos traen lat, lon y, si hay, ele y t (datetime)."""
+    """Distancia, tiempos, ritmo, desnivel, altitudes y parciales por km. Los puntos traen lat, lon y, si hay, ele y t (datetime).
+    Un punto con «pausa» empieza un tramo nuevo (tras pausar la grabación): el salto desde el anterior no suma distancia ni tiempo en movimiento."""
     cum = [0.0]
     for a, b in zip(pts, pts[1:]):
-        cum.append(cum[-1] + haversine_km(a["lat"], a["lon"], b["lat"], b["lon"]))
+        cum.append(cum[-1] + (0.0 if b.get("pausa") else haversine_km(a["lat"], a["lon"], b["lat"], b["lon"])))
     km = cum[-1]
     con_t = all(p.get("t") for p in pts)
     total = movimiento = 0.0
@@ -83,7 +85,7 @@ def estadisticas(pts: list[dict]) -> dict:
         for i in range(1, len(pts)):
             dt = (pts[i]["t"] - pts[i - 1]["t"]).total_seconds()
             dd = cum[i] - cum[i - 1]
-            if 0 < dt <= HUECO_S and dd / (dt / 3600) >= PARADO_KMH:
+            if not pts[i].get("pausa") and 0 < dt <= HUECO_S and dd / (dt / 3600) >= PARADO_KMH:
                 movimiento += dt
                 if dt >= 5:
                     vmax = max(vmax, dd / (dt / 3600))
@@ -98,7 +100,7 @@ def estadisticas(pts: list[dict]) -> dict:
         for i in range(1, len(pts)):
             dt = (pts[i]["t"] - pts[i - 1]["t"]).total_seconds()
             dd = cum[i] - cum[i - 1]
-            seg_mov = dt if 0 < dt <= HUECO_S and dd / (dt / 3600) >= PARADO_KMH else 0.0
+            seg_mov = dt if not pts[i].get("pausa") and 0 < dt <= HUECO_S and dd / (dt / 3600) >= PARADO_KMH else 0.0
             while k <= km and cum[i] >= k:
                 f = (k - cum[i - 1]) / max(1e-9, dd)
                 hasta = mov + seg_mov * f
@@ -170,11 +172,21 @@ def _nombre_por_defecto(deporte: str, ini: datetime | None) -> str:
 
 
 def _compacta(pts: list[dict]) -> list[list]:
-    """[[lat, lon, ele|null, segundos desde el inicio|null]] con ≤ MAX_TRAZA puntos."""
+    """[[lat, lon, ele|null, segundos desde el inicio|null]] con ≤ MAX_TRAZA puntos; tras una pausa el punto lleva un 5.º elemento 1."""
     t0 = pts[0].get("t")
-    fino = routing.thin(pts, MAX_TRAZA)
-    return [[round(p["lat"], 5), round(p["lon"], 5), round(p["ele"], 1) if p.get("ele") is not None else None,
-             round((p["t"] - t0).total_seconds()) if t0 and p.get("t") else None] for p in fino]
+    pausas = {i for i, p in enumerate(pts) if p.get("pausa")}
+    if len(pts) > MAX_TRAZA:
+        # al aclarar la traza se conservan los puntos de reanudación
+        idx = sorted({int(i * len(pts) / MAX_TRAZA) for i in range(MAX_TRAZA)} | pausas | {len(pts) - 1})
+    else:
+        idx = range(len(pts))
+    out = []
+    for i in idx:
+        p = pts[i]
+        fila = [round(p["lat"], 5), round(p["lon"], 5), round(p["ele"], 1) if p.get("ele") is not None else None,
+                round((p["t"] - t0).total_seconds()) if t0 and p.get("t") else None]
+        out.append(fila + [1] if i in pausas else fila)
+    return out
 
 
 def _vista(f: dict, completo: bool = False) -> dict:
@@ -233,7 +245,10 @@ def totales(sub: str, ahora: datetime | None = None) -> dict:
 def gpx(f: dict) -> str:
     t0 = f.get("inicio")
     filas = []
-    for lat, lon, ele, s in f.get("traza") or []:
+    for fila in f.get("traza") or []:
+        lat, lon, ele, s = fila[:4]
+        if len(fila) > 4 and fila[4] and filas:
+            filas.append("</trkseg><trkseg>")   # tramo nuevo tras una pausa
         hijos = (f"<ele>{ele}</ele>" if ele is not None else "") + (
             f"<time>{(t0 + timedelta(seconds=s)).astimezone(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')}</time>" if t0 and s is not None else "")
         filas.append(f'<trkpt lat="{lat}" lon="{lon}">{hijos}</trkpt>')
@@ -272,7 +287,7 @@ async def subir(request: Request, b: RecorridoIn):
         except ValueError as e:
             raise HTTPException(422, str(e)) from e
     else:
-        pts = [{"lat": p.lat, "lon": p.lon, "ele": p.ele, "t": _utc(p.t)} for p in b.puntos]
+        pts = [{"lat": p.lat, "lon": p.lon, "ele": p.ele, "t": _utc(p.t), **({"pausa": True} if p.pausa else {})} for p in b.puntos]
     if len(pts) < 2:
         raise HTTPException(422, "El recorrido necesita al menos dos puntos")
     if any(p.get("t") for p in pts) and not all(p.get("t") for p in pts):

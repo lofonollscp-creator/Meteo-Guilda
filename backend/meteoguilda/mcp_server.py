@@ -1084,7 +1084,7 @@ async def recorded_activity(ctx: Context, activity_id: int, include_track: bool 
 @mcp.tool()
 async def upload_recorded_activity(ctx: Context, text: str, name: str | None = None, sport: Literal["pie", "carrera", "bici"] = "pie") -> dict:
     """Sube una actividad hecha con otra app (Strava, Garmin, Wikiloc…) desde el TEXTO de su fichero GPX/TCX/KML con horas: calcula
-    distancia, ritmo, desnivel y parciales, y busca lo que midieron las estaciones si es de los últimos días. Requiere OAuth."""
+    distancia, ritmo, desnivel y parciales (cada <trkseg> nuevo cuenta como pausa), y busca lo que midieron las estaciones si es de los últimos días. Requiere OAuth."""
     return await _as(_need_who(ctx), "POST", "/api/recorridos", json={"texto": text, "nombre": name, "deporte": sport})
 
 
