@@ -63,8 +63,12 @@ def _nombre_xml(root, contenedores: tuple[str, ...]) -> str | None:
 
 def _gpx(root) -> tuple[list[dict], str | None]:
     pts = []
+    nuevo_tramo = False
     for el in root.iter():
-        if _tag(el) in ("trkpt", "rtept"):
+        if _tag(el) == "trkseg":
+            # cada <trkseg> después del primero es un tramo tras una pausa
+            nuevo_tramo = bool(pts)
+        elif _tag(el) in ("trkpt", "rtept"):
             lat, lon = _num(el.attrib.get("lat")), _num(el.attrib.get("lon"))
             if not _valido(lat, lon):
                 continue
@@ -74,6 +78,8 @@ def _gpx(root) -> tuple[list[dict], str | None]:
                     p["ele"] = _num(ch.text)
                 elif _tag(ch) == "time" and _hora(ch.text):
                     p["t"] = _hora(ch.text)
+            if nuevo_tramo:
+                p["pausa"], nuevo_tramo = True, False
             pts.append(p)
     return pts, _nombre_xml(root, ("trk", "rte")) or _nombre_xml(root, ("metadata",))
 
