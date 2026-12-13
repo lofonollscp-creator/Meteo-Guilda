@@ -1056,6 +1056,59 @@ async def import_gpx(ctx: Context, gpx: str, name: str | None = None, mode: Lite
 
 
 @mcp.tool()
+async def import_route(ctx: Context, text: str | None = None, url: str | None = None, name: str | None = None,
+                       mode: Literal["foot", "car"] = "foot") -> dict:
+    """Importa una ruta de Wikiloc, Strava, Komoot, Garmin, AllTrails… y la guarda en tu cuenta: `text` con el contenido del fichero
+    (GPX, KML, TCX o GeoJSON) o `url` con un ENLACE DIRECTO al fichero (también KMZ). Las páginas de Wikiloc/Strava/Komoot piden sesión y no
+    se pueden bajar: la respuesta explica cómo hacerlo. Requiere OAuth."""
+    return await _as(_need_who(ctx), "POST", "/api/rutas/importar", json={"texto": text, "url": url, "nombre": name, "modo": mode})
+
+
+@mcp.tool()
+async def my_recorded_activities(ctx: Context) -> dict:
+    """Tus recorridos GRABADOS con la app (modo Strava): nombre, deporte, fecha, distancia, tiempo en movimiento, ritmo, desnivel y el
+    tiempo que hizo, más los totales de 7 días, 30 días y el año. Requiere OAuth."""
+    return await _as(_need_who(ctx), "GET", "/api/recorridos")
+
+
+@mcp.tool()
+async def recorded_activity(ctx: Context, activity_id: int, include_track: bool = False) -> dict:
+    """Un recorrido grabado: estadísticas, parciales por km y lo que midieron las estaciones al empezar, a mitad y al acabar.
+    Con `include_track`, también la traza [[lat, lon, ele, segundos]]. Requiere OAuth."""
+    r = await _as(_need_who(ctx), "GET", f"/api/recorridos/{activity_id}")
+    if not include_track:
+        r.pop("traza", None)
+    return r
+
+
+@mcp.tool()
+async def upload_recorded_activity(ctx: Context, text: str, name: str | None = None, sport: Literal["pie", "carrera", "bici"] = "pie") -> dict:
+    """Sube una actividad hecha con otra app (Strava, Garmin, Wikiloc…) desde el TEXTO de su fichero GPX/TCX/KML con horas: calcula
+    distancia, ritmo, desnivel y parciales, y busca lo que midieron las estaciones si es de los últimos días. Requiere OAuth."""
+    return await _as(_need_who(ctx), "POST", "/api/recorridos", json={"texto": text, "nombre": name, "deporte": sport})
+
+
+@mcp.tool()
+async def recorded_activity_gpx(ctx: Context, activity_id: int) -> dict:
+    """El recorrido grabado como GPX (texto) para subirlo a Strava, Wikiloc, Komoot o un GPS. Requiere OAuth."""
+    r = await _as(_need_who(ctx), "GET", f"/api/recorridos/{activity_id}/gpx")
+    return {"gpx": r.get("texto", "")}
+
+
+@mcp.tool()
+async def save_activity_as_route(ctx: Context, activity_id: int, name: str | None = None) -> dict:
+    """Guarda un recorrido grabado como RUTA (con su traza real) para planificar la próxima vez con la previsión, los partes y las alertas.
+    Requiere OAuth."""
+    return await _as(_need_who(ctx), "POST", f"/api/recorridos/{activity_id}/ruta", json={"nombre": name})
+
+
+@mcp.tool()
+async def delete_recorded_activity(ctx: Context, activity_id: int) -> dict:
+    """Borra un recorrido grabado. Requiere OAuth."""
+    return await _as(_need_who(ctx), "DELETE", f"/api/recorridos/{activity_id}")
+
+
+@mcp.tool()
 async def create_trip_briefing(ctx: Context, route_id: int | None = None, waypoints: list[dict] | None = None, depart_iso: str | None = None,
                                mode: Literal["foot", "car"] = "foot", title: str | None = None, group: str | None = None,
                                plan_b: str | None = None, notes: str | None = None) -> dict:

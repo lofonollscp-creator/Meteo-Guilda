@@ -164,6 +164,14 @@ CATALOGO: dict[str, tuple[str, str]] = {
                        "repasar (compara lo previsto con lo medido por las estaciones cercanas y da un veredicto), valorar (valoracion 1-5, vuelta si se dio la vuelta) "
                        "o limites (con qué rachas, frío y lluvia previstos disfrutó o se dio la vuelta).",
                        "accion, nombre, ruta_guardada o desde/hasta, inicio (ISO), valoracion (1-5), vuelta (sí/no), notas"),
+    "recorridos": ("Recorridos GRABADOS por la persona con la app (modo Strava: caminatas, carreras, bici): accion lista (los últimos y los totales de 7 días, "
+                   "30 días y el año), ver (uno: distancia, tiempo en movimiento, ritmo, desnivel, parciales por km y el tiempo que midieron las estaciones), "
+                   "como_ruta (lo guarda como ruta para planificar la próxima vez con la previsión) o renombrar (nombre_nuevo).",
+                   "accion, nombre (o parte del nombre; sin él, el último), nombre_nuevo"),
+    "importar_ruta": ("Importa una ruta desde un ENLACE directo a un fichero GPX, KML, KMZ, TCX o GeoJSON y la guarda en su cuenta. Los enlaces de páginas de "
+                      "Wikiloc, Strava, Komoot o AllTrails no se pueden bajar sin la sesión de la persona: dile que descargue allí el GPX y lo abra con "
+                      "Meteo Guilda (o lo comparta con la app).",
+                      "url, nombre, modo (foot|car)"),
     "crear_alerta": ("Propone crear una alerta (ella confirma con un botón): tiempo en un lugar (variable viento|racha|lluvia|oleaje|helada|calor|nieve|aviso y umbral "
                      "en km/h, mm, m, °C (helada: salta si la mínima baja hasta ese valor, p. ej. 0), cm de nieve o nivel 1-3) o condiciones de HF "
                      "(modo mejora|tormenta, kp para tormenta, o modo banda con banda 160m…10m y lugar: avisa cuando esa banda se abre allí) o buen mar "
@@ -744,6 +752,38 @@ async def ejecutar(env: Entorno, nombre: str, a: dict) -> dict:
                 r = await _api(env, "PATCH", f"/api/diario/{f['id']}", cuenta=True, json=cambios)
                 return {**out, "ok": True, "resultado": {k: r.get(k) for k in ("id", "nombre", "valoracion", "vuelta", "notas")}}
             raise ErrorHerramienta("Acción no válida: lista, apuntar, repasar, valorar o limites")
+        if nombre == "recorridos":
+            if not env.sub:
+                raise ErrorHerramienta("Tus recorridos son de tu cuenta: inicia sesión en Guilda")
+            acc = str(a.get("accion") or "lista").lower()
+            if acc in ("lista", "totales"):
+                r = await _api(env, "GET", "/api/recorridos", cuenta=True)
+                return {**out, "ok": True, "resultado": {"totales": r.get("totales"), "ultimos": (r.get("recorridos") or [])[:10]}}
+            from . import recorridos
+            f = await asyncio.to_thread(recorridos.ultimo, env.sub, a.get("nombre"))
+            if not f:
+                raise ErrorHerramienta("No encuentro ese recorrido: graba uno con la app (Planificar › Rutas › Grabar)")
+            out["lugar"] = f["nombre"]
+            if acc == "ver":
+                r = await _api(env, "GET", f"/api/recorridos/{f['id']}", cuenta=True)
+                r.pop("traza", None)
+                return {**out, "ok": True, "resultado": r}
+            if acc in ("como_ruta", "guardar_ruta", "ruta"):
+                r = await _api(env, "POST", f"/api/recorridos/{f['id']}/ruta", cuenta=True, json={"nombre": a.get("nombre_nuevo")})
+                return {**out, "ok": True, "resultado": r}
+            if acc == "renombrar" and a.get("nombre_nuevo"):
+                r = await _api(env, "PATCH", f"/api/recorridos/{f['id']}", cuenta=True, json={"nombre": str(a["nombre_nuevo"])[:80]})
+                return {**out, "ok": True, "resultado": {k: r.get(k) for k in ("id", "nombre")}}
+            raise ErrorHerramienta("Acción no válida: lista, ver, como_ruta o renombrar")
+        if nombre == "importar_ruta":
+            if not env.sub:
+                raise ErrorHerramienta("Las rutas se guardan en tu cuenta: inicia sesión en Guilda")
+            if not a.get("url"):
+                raise ErrorHerramienta("Necesito el enlace directo al fichero GPX, KML o TCX")
+            r = await _api(env, "POST", "/api/rutas/importar", cuenta=True,
+                           json={"url": str(a["url"]), "nombre": a.get("nombre"), "modo": "car" if a.get("modo") == "car" else "foot"})
+            out["lugar"] = r.get("nombre")
+            return {**out, "ok": True, "resultado": r}
         if nombre == "mejor_momento":
             return await _mejor_momento(env, a, out)
         if nombre == "tiempo_evento":
@@ -1380,7 +1420,7 @@ ETIQUETAS = {"buscar_lugar": "Búsqueda de lugar", "prevision": "Previsión de m
              "satelites": "Pasos de satélite", "astro": "Sol y luna", "portatil": "Operación portátil", "ventanas_radio": "Ventanas de radio",
              "locator": "Locator", "anotar_qso": "Anotar contacto", "probabilidades": "Probabilidades (conjuntos)",
              "proximas_horas": "Próximas 3 horas", "acierto_modelos": "Acierto de los modelos", "cluster_dx": "Clúster DX", "aprs_cerca": "APRS cercano",
-             "planificar_salida": "Planificador de salidas", "parte_salida": "Parte de salida", "reportar": "Enviar observación", "tiempo_evento": "El tiempo a esa hora", "mejor_momento": "Tu mejor momento", "parte_mar": "Parte de mar", "vhf": "VHF ahora", "energia": "Energía en casa", "precio_luz": "Precio de la luz", "consumo_luz": "Consumo de luz", "historico_luz": "Histórico de la luz", "montana": "Parte de montaña", "fiabilidad": "Cuánto fiarse", "clima": "¿Es normal?", "activacion": "Activación SOTA/POTA", "diario_salidas": "Diario de salidas", "crear_alerta": "Crear alerta", "avisar_paso": "Aviso de paso", "recordar": "Recordar preferencia", "guardar_lugar": "Guardar lugar", "usar_como_mi_ubicacion": "Mi ubicación"}
+             "planificar_salida": "Planificador de salidas", "parte_salida": "Parte de salida", "reportar": "Enviar observación", "tiempo_evento": "El tiempo a esa hora", "mejor_momento": "Tu mejor momento", "parte_mar": "Parte de mar", "vhf": "VHF ahora", "energia": "Energía en casa", "precio_luz": "Precio de la luz", "consumo_luz": "Consumo de luz", "historico_luz": "Histórico de la luz", "montana": "Parte de montaña", "fiabilidad": "Cuánto fiarse", "clima": "¿Es normal?", "activacion": "Activación SOTA/POTA", "diario_salidas": "Diario de salidas", "recorridos": "Tus recorridos", "importar_ruta": "Importar ruta", "crear_alerta": "Crear alerta", "avisar_paso": "Aviso de paso", "recordar": "Recordar preferencia", "guardar_lugar": "Guardar lugar", "usar_como_mi_ubicacion": "Mi ubicación"}
 
 
 def resumen_uso(res: list[dict]) -> list[dict]:

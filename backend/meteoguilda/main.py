@@ -36,7 +36,7 @@ from . import push, reglas, memoria, configuracion, uso_ia, estado as estado_mod
 from . import consumo_luz as consumo_luz_mod
 from . import energia as energia_mod
 from . import montana as montana_mod
-from . import activacion, alertas, clima, es_vhf, mar_parte, mis_actividades, aprs_vivo, conversaciones, descargas, diario, momento, partes, reportes, rutas_guardadas, qsl_servicios, salidas
+from . import activacion, alertas, clima, es_vhf, mar_parte, mis_actividades, aprs_vivo, conversaciones, descargas, diario, momento, partes, reportes, rutas_guardadas, qsl_servicios, salidas, recorridos
 from . import mar as mar_mod
 from . import salida_directo
 from . import comparar as comparar_mod
@@ -439,6 +439,7 @@ app.include_router(reglas.router)
 app.include_router(memoria.router)
 app.include_router(alertas.router)
 app.include_router(rutas_guardadas.router)
+app.include_router(recorridos.router)
 app.include_router(conversaciones.router)
 app.include_router(partes.router)
 app.include_router(diario.router)

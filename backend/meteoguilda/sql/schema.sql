@@ -388,3 +388,11 @@ CREATE TABLE IF NOT EXISTS rendimiento_app (
   origen        TEXT NOT NULL DEFAULT 'app'
 );
 CREATE INDEX IF NOT EXISTS rendimiento_app_recibido ON rendimiento_app (recibido);
+
+-- Recorridos grabados (modo «Strava» de la app, ver recorridos.py): traza GPS [[lat, lon, ele, segundos]], estadísticas y lo que midieron las estaciones
+CREATE TABLE IF NOT EXISTS recorridos (
+  id BIGSERIAL PRIMARY KEY, sub TEXT NOT NULL, nombre TEXT NOT NULL, deporte TEXT NOT NULL DEFAULT 'pie',
+  inicio TIMESTAMPTZ, fin TIMESTAMPTZ, traza JSONB NOT NULL DEFAULT '[]'::jsonb, stats JSONB NOT NULL DEFAULT '{}'::jsonb,
+  tiempo JSONB, notas TEXT, ruta_id BIGINT, creada TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS recorridos_sub ON recorridos (sub, inicio DESC);
